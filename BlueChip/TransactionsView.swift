@@ -99,8 +99,19 @@ struct TransactionsView: View {
         }
     }
 
-    var currentGoalValueForProgressBar: Double {
-        switch viewModel.transactionGoalType {
+    var currentGoalValueForProgressBar: Double { goalValue(for: viewModel.transactionGoalType) }
+
+    func goalInfo(for type: TransactionGoalType) -> GoalTypeInfo {
+        switch type {
+        case .count: return GoalTypeInfo(kind: .count, explanation: "Number of transactions logged in the app (all types, all time), compared with your target.")
+        case .totalInvested: return GoalTypeInfo(kind: .currency, explanation: "Total amount spent on buy transactions (all time), compared with your target.")
+        case .totalSold: return GoalTypeInfo(kind: .currency, explanation: "Total amount received from sell transactions (all time), compared with your target.")
+        case .totalFees: return GoalTypeInfo(kind: .currency, explanation: "Total fees and taxes recorded in your custom columns (all time). This goal is a ceiling: the aim is to stay below it.", isLimit: true)
+        }
+    }
+
+    func goalValue(for type: TransactionGoalType) -> Double {
+        switch type {
         case .count:
             return Double(viewModel.transactions.count)
         case .totalInvested:
@@ -128,7 +139,7 @@ struct TransactionsView: View {
                     isCount: viewModel.transactionGoalType == .count
                 )
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) { showGoalSheet = true }
+                .goalZoom(options: TransactionGoalType.allCases, type: $viewModel.transactionGoalType, target: $viewModel.transactionGoalTarget, currencyCode: viewModel.preferredCurrency, valueFor: goalValue, infoFor: goalInfo, privacyMode: $privacyMode)
 
                 TransactionsTableSection(
                     viewModel: viewModel,

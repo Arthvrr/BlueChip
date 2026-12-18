@@ -148,7 +148,8 @@ final class MenuBarController: NSObject {
         // (sans activer l'app), puis on retire immédiatement les fenêtres principales réapparues.
         if NSApp.isHidden {
             NSApp.unhideWithoutActivation()
-            let reappeared = NSApp.windows.filter { $0 !== panel && $0.isVisible && $0.canBecomeMain }
+            // Une fenêtre en plein écran ne doit jamais être retirée : son Space resterait noir.
+            let reappeared = NSApp.windows.filter { $0 !== panel && $0.isVisible && $0.canBecomeMain && !$0.styleMask.contains(.fullScreen) }
             reappeared.forEach { $0.orderOut(nil) }
             windowsHiddenForPanel.append(contentsOf: reappeared)
         }

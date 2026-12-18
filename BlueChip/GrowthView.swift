@@ -19,8 +19,18 @@ struct GrowthView: View {
     @State private var showGoalSheet = false
     @State private var chartToZoom: GrowthChartZoomType? = nil
     
-    var currentGoalValueForProgressBar: Double {
-        switch viewModel.growthGoalType {
+    var currentGoalValueForProgressBar: Double { goalValue(for: viewModel.growthGoalType) }
+
+    func goalInfo(for type: GrowthGoalType) -> GoalTypeInfo {
+        switch type {
+        case .targetReturnCurrency: return GoalTypeInfo(kind: .currency, explanation: "Gain made this year, excluding new deposits: current capital − (start-of-year value + money added this year), compared with the amount you want to earn.")
+        case .targetReturnPercent: return GoalTypeInfo(kind: .percent, explanation: "Your average yearly return (each year counting equally), compared with the return you aim for.")
+        case .cagr: return GoalTypeInfo(kind: .percent, explanation: "Your compound annual growth rate since the start, compared with your target growth rate.")
+        }
+    }
+
+    func goalValue(for type: GrowthGoalType) -> Double {
+        switch type {
         case .targetReturnPercent:
             return viewModel.averageReturnPercent * 100
             
@@ -55,7 +65,7 @@ struct GrowthView: View {
                     isPercentage: viewModel.growthGoalType == .targetReturnPercent || viewModel.growthGoalType == .cagr
                 )
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) { showGoalSheet = true }
+                .goalZoom(options: GrowthGoalType.allCases, type: $viewModel.growthGoalType, target: $viewModel.growthGoalTarget, currencyCode: viewModel.preferredCurrency, valueFor: goalValue, infoFor: goalInfo, privacyMode: $privacyMode)
                 
                 // 3. CHARTS: COMPOSITION & GAINS
                 GrowthCompositionChartsSection(viewModel: viewModel, privacyMode: $privacyMode, chartToZoom: $chartToZoom)

@@ -208,7 +208,7 @@ struct GoalProgressBar: View {
         .background(Color(NSColor.controlBackgroundColor))
         .cornerRadius(12)
         .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
-        .help("Double-click to edit your goal")
+        .help("Click for details or to edit your goal")
     }
 }
 

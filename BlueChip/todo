@@ -1,4 +1,4 @@
-widgets sur macos
+ajouter barre de progression fundamentals (qualité average target,
 
 cours de bourse de chaque actions vs s&p500 (ou autre indice) et valeur du portefeuille journalière et s&p500 (course de bourse + points de quand on l'a acheté)
 
@@ -6,15 +6,11 @@ multi-comptes sur l'app
 
 rapport mensuel automatique
 
-PLUS TARD :
-
 page Renforcement (voir quelles actions renforcer, avec delta pru - prix actuel, score de qualité, valorisation)
 
 créer plusieurs portefeuilles
 
-widgets (calendrier, montant total, dividendes par mois)
-
-ajouter clic sur chaque case du header du dashboard (avec petite explication de ce que c'est en anglais + valeur en grand)
+widgets (calendrier, montant total, dividendes par mois, )
 
 section hard refresh data of 1 stocks --> mauvaise idée selon Gemini
 

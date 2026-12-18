@@ -29,10 +29,20 @@ struct BenchmarkView: View {
     var activeYears: [Int] { Array(startYear...currentYear) }
     
     // NOUVEAU : Calcul dynamique de la valeur courante pour le Goal
-    var currentGoalValueForProgressBar: Double {
+    var currentGoalValueForProgressBar: Double { goalValue(for: viewModel.benchmarkGoalType) }
+
+    func goalInfo(for type: BenchmarkGoalType) -> GoalTypeInfo {
+        switch type {
+        case .averageAlpha: return GoalTypeInfo(kind: .percent, explanation: "Alpha = how much your portfolio beats the best index. Here: your average yearly return minus the best index’s average, compared with your target.")
+        case .currentYearAlpha: return GoalTypeInfo(kind: .percent, explanation: "This year’s return of your portfolio minus the best index’s return this year, compared with your target.")
+        case .positiveAlphaYears: return GoalTypeInfo(kind: .count, explanation: "Number of years in which your portfolio beat the best index, compared with your target.")
+        }
+    }
+
+    func goalValue(for type: BenchmarkGoalType) -> Double {
         let bestIndex = viewModel.benchmarkIndices.max { $0.averageReturn(years: activeYears) < $1.averageReturn(years: activeYears) }
         
-        switch viewModel.benchmarkGoalType {
+        switch type {
         case .averageAlpha:
             let portfolioAvgReturn: Double = {
                 var vals: [Double] = []
@@ -93,7 +103,7 @@ struct BenchmarkView: View {
                     isCount: viewModel.benchmarkGoalType == .positiveAlphaYears // <-- NOUVEAU
                 )
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) { showGoalSheet = true }
+                .goalZoom(options: BenchmarkGoalType.allCases, type: $viewModel.benchmarkGoalType, target: $viewModel.benchmarkGoalTarget, currencyCode: viewModel.preferredCurrency, valueFor: goalValue, infoFor: goalInfo, privacyMode: $privacyMode)
 
                 BenchmarkTableSection(viewModel: viewModel, privacyMode: $privacyMode, showAddIndexSheet: $showAddIndexSheet, onEditIndex: { editingIndex = $0 })
 

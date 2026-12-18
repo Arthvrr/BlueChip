@@ -752,7 +752,8 @@ struct CompositionTabView: View {
                 }
                 
                 let goalSym = AppCurrency(rawValue: viewModel.preferredCurrency)?.symbol ?? "€"
-                GoalProgressBar(title: viewModel.currentGoalType.rawValue.replacingOccurrences(of: "€", with: goalSym), currentValue: viewModel.currentGoalValue, targetValue: viewModel.currentGoalTarget, privacyMode: $privacyMode, currency: $viewModel.preferredCurrency).contentShape(Rectangle()).onTapGesture(count: 2) { showGoalSheet = true }
+                GoalProgressBar(title: viewModel.currentGoalType.rawValue.replacingOccurrences(of: "€", with: goalSym), currentValue: viewModel.currentGoalValue, targetValue: viewModel.currentGoalTarget, privacyMode: $privacyMode, currency: $viewModel.preferredCurrency)
+                    .goalZoom(options: GoalType.allCases, type: $viewModel.currentGoalType, target: $viewModel.currentGoalTarget, currencyCode: viewModel.preferredCurrency, valueFor: goalValue, infoFor: goalInfo, privacyMode: $privacyMode)
                 
                 // --- TABLE ---
                 VStack(alignment: .leading, spacing: 8) {
@@ -865,6 +866,20 @@ struct CompositionTabView: View {
         
         .chartZoomRoute(tab: .composition, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in FullScreenChartView(zoomType: type, viewModel: viewModel, privacyMode: $privacyMode) }
+    }
+
+    func goalValue(for type: GoalType) -> Double {
+        switch type {
+        case .totalValue: return viewModel.currentTotalCapital
+        case .invested: return viewModel.manuallyInvested
+        }
+    }
+
+    func goalInfo(for type: GoalType) -> GoalTypeInfo {
+        switch type {
+        case .totalValue: return GoalTypeInfo(kind: .currency, explanation: "Tracks your total capital (stock value + cash) against the amount you want to reach.")
+        case .invested: return GoalTypeInfo(kind: .currency, explanation: "Tracks how much money you have put into the portfolio (your Initial Investment) against your contribution target.")
+        }
     }
 
     // MARK: - Header cards (zoom on click)

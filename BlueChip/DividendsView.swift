@@ -18,10 +18,19 @@ struct DividendsView: View {
     @State private var showGoalSheet = false
     @State private var chartToZoom: DividendChartZoomType? = nil
             
-    var currentGoalValueForProgressBar: Double {
-        let goalType = viewModel.dividendGoalType ?? .dividendsAnnual
-        
-        switch goalType {
+    var currentGoalValueForProgressBar: Double { goalValue(for: viewModel.dividendGoalType) }
+
+    func goalInfo(for type: DividendGoalType) -> GoalTypeInfo {
+        switch type {
+        case .dividendsAnnual: return GoalTypeInfo(kind: .currency, explanation: "Gross dividends your current positions should pay over the next 12 months, compared with your income target.")
+        case .portfolioYield: return GoalTypeInfo(kind: .percent, explanation: "Dividend yield of the whole portfolio (annual dividends ÷ total capital, cash included), compared with your target yield.")
+        case .allTimeTotal: return GoalTypeInfo(kind: .currency, explanation: "Total of all dividends recorded in the tracker since you started, compared with your target.")
+        case .currentYearTotal: return GoalTypeInfo(kind: .currency, explanation: "Dividends actually received since January 1st, compared with what you want to collect this year.")
+        }
+    }
+
+    func goalValue(for type: DividendGoalType) -> Double {
+        switch type {
         case .dividendsAnnual:
             return viewModel.totalDividends
         case .portfolioYield:
@@ -54,7 +63,7 @@ struct DividendsView: View {
                     isPercentage: currentGoalType == .portfolioYield
                 )
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) { showGoalSheet = true }
+                .goalZoom(options: DividendGoalType.allCases, type: $viewModel.dividendGoalType, target: $viewModel.dividendGoalTarget, currencyCode: viewModel.preferredCurrency, valueFor: goalValue, infoFor: goalInfo, privacyMode: $privacyMode)
                 
                 DividendsProjectedChartsSection(viewModel: viewModel, privacyMode: $privacyMode, chartToZoom: $chartToZoom)
                 

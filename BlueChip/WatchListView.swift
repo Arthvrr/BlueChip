@@ -846,78 +846,274 @@ struct WatchlistLabForm: View {
     }
 
     
-    var body: some View {
-        // 1. Plus de ScrollView, juste un VStack
-        VStack(alignment: .leading, spacing: 16) {
-            if viewModel.watchlistItems.indices.contains(itemIndex) {
-                
-                ForEach(groupedCriteria, id: \.section) { group in
-                    GroupBox(group.section) {
-                        
-                        HStack(alignment: .top, spacing: 16) {
-                            ForEach(group.criteria) { crit in
-                                
-                                // Espacement augmenté pour laisser respirer
-                                VStack(alignment: .center, spacing: 12) {
-                                    
-                                    // 2. Centrage du nom et des icônes dans leur 1/x de largeur
-                                    HStack(spacing: 8) {
-                                        Text(crit.name)
-                                            .font(.subheadline)
-                                            .fontWeight(.medium)
-                                            .lineLimit(1)
-                                        
-                                        if !crit.referenceLink.isEmpty && !viewModel.watchlistItems[itemIndex].ticker.isEmpty {
-                                            let urlString = crit.referenceLink.replacingOccurrences(of: "{ticker}", with: viewModel.watchlistItems[itemIndex].ticker)
-                                            if let url = URL(string: urlString) {
-                                                Link(destination: url) { Image(systemName: "safari").foregroundColor(.blue).font(.caption) }
-                                                Button(action: {
-                                                    NSPasteboard.general.clearContents()
-                                                    NSPasteboard.general.setString(url.absoluteString, forType: .string)
-                                                }) {
-                                                    Image(systemName: "doc.on.clipboard").foregroundColor(.blue).font(.caption)
-                                                }.buttonStyle(.plain)
-                                            }
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .center) // <-- Centrage ici
-                                    
-                                    // Champ de saisie
-                                    if crit.type == .boolean {
-                                        Toggle("", isOn: Binding<Bool>(
-                                            get: { getVal(for: crit) == 1.0 },
-                                            set: { setVal(for: crit, value: $0 ? 1.0 : 0.0) }
-                                        )).labelsHidden()
-                                    } else {
-                                        HStack {
-                                            TextField("0", value: Binding(
-                                                get: { getVal(for: crit) },
-                                                set: { setVal(for: crit, value: $0) }
-                                            ), format: .number)
-                                            .textFieldStyle(.roundedBorder)
-                                            .multilineTextAlignment(.center) // <-- Centrage de la valeur tapée
-                                            
-                                            if crit.type == .percentage {
-                                                Text("%").font(.caption).foregroundColor(.secondary)
-                                            }
-                                        }
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .top)
-                                
-                            }
-                        }
-                        .padding(.vertical, 36) // 3. Aération verticale augmentée
-                        
-                    }
-                }
-                .padding(.trailing, 8)
-            }
-        }
-        // J'ai supprimé .frame(maxHeight: 400) pour qu'il soit responsive
+    func points(for crit: FundamentalCriterion) -> Double {
+        ScoreEngine.getScoreStatus(value: getVal(for: crit), criterion: crit).points
     }
 
+    func status(for crit: FundamentalCriterion) -> ScoreEngine.ScoreStatus {
+        ScoreEngine.getScoreStatus(value: getVal(for: crit), criterion: crit).status
+    }
 
+    var body: some View {
+        if viewModel.watchlistItems.indices.contains(itemIndex) {
+            let ticker = viewModel.watchlistItems[itemIndex].ticker
+            let criteria = viewModel.fundamentalCriteria
+            let score = criteria.reduce(0) { $0 + points(for: $1) }
+            let maxScore = criteria.reduce(0) { $0 + $1.weight * 2.0 }
+
+            VStack(alignment: .leading, spacing: 20) {
+                LabScoreSummary(
+                    ticker: ticker,
+                    score: score,
+                    maxScore: maxScore,
+                    premium: criteria.filter { status(for: $0) == .premium }.count,
+                    standard: criteria.filter { status(for: $0) == .standard }.count,
+                    failed: criteria.filter { status(for: $0) == .failed }.count
+                )
+
+                ForEach(groupedCriteria, id: \.section) { group in
+                    LabSectionCard(
+                        section: group.section,
+                        columns: group.criteria.count,
+                        score: group.criteria.reduce(0) { $0 + points(for: $1) },
+                        maxScore: group.criteria.reduce(0) { $0 + $1.weight * 2.0 }
+                    ) {
+                        ForEach(group.criteria) { crit in
+                            LabMetricTile(
+                                criterion: crit,
+                                ticker: ticker,
+                                value: Binding(get: { getVal(for: crit) }, set: { setVal(for: crit, value: $0) }),
+                                status: status(for: crit),
+                                points: points(for: crit)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// --- LAB : COMPOSANTS DE DESIGN ---
+
+private func labStatusColor(_ status: ScoreEngine.ScoreStatus) -> Color {
+    switch status {
+    case .premium: return .green
+    case .standard: return .orange
+    case .failed: return .red
+    case .none: return .secondary
+    }
+}
+
+private func labStatusLabel(_ status: ScoreEngine.ScoreStatus) -> String {
+    switch status {
+    case .premium: return "Premium"
+    case .standard: return "Standard"
+    case .failed: return "Failed"
+    case .none: return "—"
+    }
+}
+
+/// Bandeau de synthèse : anneau de score + répartition des statuts.
+struct LabScoreSummary: View {
+    let ticker: String
+    let score: Double
+    let maxScore: Double
+    let premium: Int
+    let standard: Int
+    let failed: Int
+
+    private var ratio: Double { maxScore > 0 ? min(max(score / maxScore, 0), 1) : 0 }
+    private var ringColor: Color { ratio >= 0.7 ? .green : (ratio >= 0.4 ? .orange : .red) }
+
+    var body: some View {
+        HStack(spacing: 20) {
+            ZStack {
+                Circle().stroke(Color.secondary.opacity(0.15), lineWidth: 8)
+                Circle()
+                    .trim(from: 0, to: ratio)
+                    .stroke(AngularGradient(colors: [ringColor.opacity(0.6), ringColor], center: .center),
+                            style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.spring(), value: ratio)
+                Text(ratio.formatted(.percent.precision(.fractionLength(0))))
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
+            }
+            .frame(width: 70, height: 70)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(ticker).font(.system(size: 24, weight: .bold, design: .rounded))
+                Text("Quality score: \(score.formatted(.number.precision(.fractionLength(1)))) / \(maxScore.formatted(.number.precision(.fractionLength(0)))) pts")
+                    .font(.subheadline).foregroundColor(.secondary)
+            }
+
+            Spacer()
+
+            HStack(spacing: 10) {
+                statusChip("Premium", premium, .green)
+                statusChip("Standard", standard, .orange)
+                statusChip("Failed", failed, .red)
+            }
+        }
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(LinearGradient(colors: [ringColor.opacity(0.08), Color(NSColor.windowBackgroundColor)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+        )
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.gray.opacity(0.15), lineWidth: 1))
+    }
+
+    private func statusChip(_ label: String, _ count: Int, _ color: Color) -> some View {
+        VStack(spacing: 2) {
+            Text("\(count)").font(.system(size: 20, weight: .bold, design: .rounded)).foregroundColor(color)
+            Text(label).font(.caption2).foregroundColor(.secondary)
+        }
+        .frame(width: 72, height: 52)
+        .background(RoundedRectangle(cornerRadius: 10).fill(color.opacity(0.08)))
+    }
+}
+
+/// Une section (Basis, Growth…) : en-tête avec score de section + grille de tuiles.
+struct LabSectionCard<Content: View>: View {
+    let section: String
+    var columns: Int = 3
+    let score: Double
+    let maxScore: Double
+    @ViewBuilder let content: () -> Content
+
+    private var ratio: Double { maxScore > 0 ? min(max(score / maxScore, 0), 1) : 0 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Text(section.uppercased())
+                    .font(.caption).fontWeight(.bold).tracking(1.2)
+                    .foregroundColor(.secondary)
+                Spacer()
+                Text("\(score.formatted(.number.precision(.fractionLength(1)))) / \(maxScore.formatted(.number.precision(.fractionLength(0)))) pts")
+                    .font(.caption.monospacedDigit()).foregroundColor(.secondary)
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.secondary.opacity(0.15))
+                        Capsule()
+                            .fill(LinearGradient(colors: [.blue, .purple], startPoint: .leading, endPoint: .trailing))
+                            .frame(width: geo.size.width * CGFloat(ratio))
+                    }
+                }
+                .frame(width: 90, height: 6)
+            }
+
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: max(1, min(columns, 4))), spacing: 12) {
+                content()
+            }
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color(NSColor.windowBackgroundColor).opacity(0.6)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.gray.opacity(0.12), lineWidth: 1))
+    }
+}
+
+/// Tuile d'un critère : nom + liens, saisie, statut et seuils.
+struct LabMetricTile: View {
+    let criterion: FundamentalCriterion
+    let ticker: String
+    @Binding var value: Double
+    let status: ScoreEngine.ScoreStatus
+    let points: Double
+
+    @State private var isHovering = false
+
+    private var accent: Color { labStatusColor(status) }
+    private var unit: String { criterion.type == .percentage ? "%" : "" }
+    private var referenceURL: URL? {
+        guard !criterion.referenceLink.isEmpty, !ticker.isEmpty else { return nil }
+        return URL(string: criterion.referenceLink.replacingOccurrences(of: "{ticker}", with: ticker))
+    }
+
+    private func fmt(_ v: Double) -> String {
+        v.formatted(.number.precision(.fractionLength(0...2))) + unit
+    }
+
+    private var thresholdText: String {
+        if criterion.type == .boolean { return "Yes = Premium" }
+        let op = criterion.isHigherBetter ? "≥" : "≤"
+        return "Premium \(op) \(fmt(criterion.premiumThreshold))  ·  Standard \(op) \(fmt(criterion.standardThreshold))"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 6) {
+                Circle().fill(accent).frame(width: 8, height: 8).padding(.top, 5)
+                Text(criterion.name)
+                    .font(.subheadline).fontWeight(.semibold)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if let url = referenceURL {
+                    Link(destination: url) { Image(systemName: "safari") }
+                        .help("Open source for \(ticker)")
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                    } label: { Image(systemName: "doc.on.doc") }
+                        .buttonStyle(.plain)
+                        .help("Copy link")
+                }
+            }
+            .font(.caption)
+            .foregroundColor(.primary)
+
+            valueEditor
+
+            HStack(spacing: 8) {
+                Text(labStatusLabel(status) + (points > 0 ? "  +\(points.formatted(.number.precision(.fractionLength(0...1)))) pts" : ""))
+                    .font(.caption2).fontWeight(.semibold)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(accent.opacity(0.15)))
+                    .foregroundColor(accent)
+                Spacer(minLength: 0)
+            }
+
+            Text(thresholdText)
+                .font(.caption2).foregroundColor(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(NSColor.controlBackgroundColor)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(accent.opacity(isHovering ? 0.6 : 0.25), lineWidth: isHovering ? 1.5 : 1)
+        )
+        .shadow(color: Color.black.opacity(isHovering ? 0.08 : 0.03), radius: isHovering ? 6 : 2, x: 0, y: 1)
+        .onHover { isHovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: isHovering)
+    }
+
+    @ViewBuilder
+    private var valueEditor: some View {
+        if criterion.type == .boolean {
+            Picker("", selection: Binding<Bool>(get: { value == 1.0 }, set: { value = $0 ? 1.0 : 0.0 })) {
+                Text("Yes").tag(true)
+                Text("No").tag(false)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                TextField("0", value: $value, format: .number)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
+                if !unit.isEmpty {
+                    Text(unit).font(.title3).foregroundColor(.secondary)
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color(NSColor.textBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.2), lineWidth: 1))
+        }
+    }
 }
 
 

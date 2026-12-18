@@ -29,8 +29,19 @@ struct WealthView: View {
     @State private var showGoalSheet: Bool = false
     @State private var chartToZoom: WealthChartZoomType? = nil
     
-    var currentGoalValueForProgressBar: Double {
-        switch viewModel.wealthGoalType {
+    var currentGoalValueForProgressBar: Double { goalValue(for: viewModel.wealthGoalType) }
+
+    func goalInfo(for type: WealthGoalType) -> GoalTypeInfo {
+        switch type {
+        case .netWorth: return GoalTypeInfo(kind: .currency, explanation: "Your True Net Worth (all assets − all liabilities), compared with the wealth you want to reach.")
+        case .totalAssets: return GoalTypeInfo(kind: .currency, explanation: "The value of everything you own (brokerage account + manual assets), compared with your target.")
+        case .passiveIncome: return GoalTypeInfo(kind: .currency, explanation: "Monthly income your net worth could provide at your safe withdrawal rate (net worth × rate ÷ 12), compared with the income you need.")
+        case .debtAssetsRatio: return GoalTypeInfo(kind: .percent, explanation: "Share of your assets financed by debt (liabilities ÷ assets). This goal is a ceiling: the aim is to stay below it.", isLimit: true)
+        }
+    }
+
+    func goalValue(for type: WealthGoalType) -> Double {
+        switch type {
         case .netWorth: return viewModel.trueNetWorth
         case .totalAssets: return viewModel.totalAssets
         case .passiveIncome: return viewModel.fireMonthlyIncome
@@ -100,7 +111,7 @@ struct WealthView: View {
                     isPercentage: viewModel.wealthGoalType == .debtAssetsRatio
                 )
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) { showGoalSheet = true }
+                .goalZoom(options: WealthGoalType.allCases, type: $viewModel.wealthGoalType, target: $viewModel.wealthGoalTarget, currencyCode: viewModel.preferredCurrency, valueFor: goalValue, infoFor: goalInfo, privacyMode: $privacyMode)
                 
                 // 3. ASSETS TABLE & QUICK ADD
                 VStack(spacing: 16) {
