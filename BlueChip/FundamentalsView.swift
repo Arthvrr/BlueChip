@@ -2060,7 +2060,8 @@ struct FundamentalHistorySheet: View {
     private func syncInitialLegacyValueIfNeeded() {
         let existingHistory = position.fundamentalHistory.filter { $0.criterionId == critKey }
         if existingHistory.isEmpty, let legacyVal = position.fundamentalValues?[critKey] {
-            let seeded = FundamentalValueHistory(criterionId: critKey, date: Date(), value: legacyVal)
+            // Date fixe (et non "aujourd'hui") : la vraie date de saisie de cette ancienne valeur est inconnue
+            let seeded = FundamentalValueHistory(criterionId: critKey, date: legacyFundamentalHistoryDate, value: legacyVal)
             position.fundamentalHistory.append(seeded)
         }
     }

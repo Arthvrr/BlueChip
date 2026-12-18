@@ -304,6 +304,11 @@ class PortfolioViewModel: ObservableObject {
         // NOUVEAU : Assigner la devise globale
         if let prefCurr = settings!.preferredCurrency { self.preferredCurrency = prefCurr }
         
+        // Anciennes valeurs de critères sans historique : on les date toutes de la même façon dès le lancement,
+        // au lieu de les dater du jour où l'on ouvre leur historique pour la première fois.
+        repairFundamentalHistoryDatesOnce()
+        seedLegacyFundamentalHistory()
+        
         // 4. SETUP FINAL
         setupDividendYears()
         setupGrowthYears()
@@ -311,6 +316,41 @@ class PortfolioViewModel: ObservableObject {
         Task { await refreshPrices() }
         
         refreshSpotlightIndex()
+    }
+    
+    /// Réparation ponctuelle (une seule fois) : les entrées uniques datées du 18 déc. 2026 ont été créées
+    /// par l'ancien code (date du jour à la 1re ouverture de l'historique). On les redate au 15 nov. 2026.
+    func repairFundamentalHistoryDatesOnce() {
+        let flagKey = "didRepairFundamentalHistoryDates_20261218"
+        guard !UserDefaults.standard.bool(forKey: flagKey) else { return }
+        
+        var badDay = DateComponents(); badDay.year = 2026; badDay.month = 12; badDay.day = 18
+        guard let badDate = Calendar.current.date(from: badDay) else { return }
+        
+        for pos in positions {
+            var history = pos.fundamentalHistory
+            var changed = false
+            let countByCriterion = Dictionary(grouping: history, by: { $0.criterionId }).mapValues { $0.count }
+            for i in history.indices
+            where countByCriterion[history[i].criterionId] == 1
+               && Calendar.current.isDate(history[i].date, inSameDayAs: badDate) {
+                history[i].date = legacyFundamentalHistoryDate
+                changed = true
+            }
+            if changed { pos.fundamentalHistory = history }
+        }
+        UserDefaults.standard.set(true, forKey: flagKey)
+    }
+    
+    /// Crée une entrée d'historique (datée legacyFundamentalHistoryDate) pour chaque valeur de critère qui n'en a pas.
+    func seedLegacyFundamentalHistory() {
+        for pos in positions {
+            guard let values = pos.fundamentalValues, !values.isEmpty else { continue }
+            let keysWithHistory = Set(pos.fundamentalHistory.map { $0.criterionId })
+            for (critKey, value) in values where !keysWithHistory.contains(critKey) {
+                pos.fundamentalHistory.append(FundamentalValueHistory(criterionId: critKey, date: legacyFundamentalHistoryDate, value: value))
+            }
+        }
     }
     
     // ==========================================

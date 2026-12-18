@@ -1,7 +1,3 @@
-faire en sorte que quand on clique sur un graphique en mode recherche, que ça aille en mode zoom sur le graphique
-
-corriger changements de valeurs fundamentals case critère
-
 widgets sur macos
 
 cours de bourse de chaque actions vs s&p500 (ou autre indice) et valeur du portefeuille journalière et s&p500 (course de bourse + points de quand on l'a acheté)
@@ -12,13 +8,9 @@ rapport mensuel automatique
 
 PLUS TARD :
 
-sauvegarder TOUTES les données stockées sur l'app (thesis notes, liens fundamentals, liens investor relations calendar, photos avec le backup json
-
 page Renforcement (voir quelles actions renforcer, avec delta pru - prix actuel, score de qualité, valorisation)
 
 créer plusieurs portefeuilles
-
-si recherche de graphe ouvre graphe en mode zoom, si recherche event ouvre event en mode zoom
 
 widgets (calendrier, montant total, dividendes par mois)
 

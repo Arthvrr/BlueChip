@@ -131,6 +131,13 @@ struct RevenueSegment: Identifiable, Codable {
     var percentage: Double
 }
 
+/// Date attribuée aux valeurs de critères saisies avant l'existence de l'historique (date réelle inconnue).
+/// = date de sortie de l'historique des critères (v1.0.1, 15 nov. 2026), à midi pour éviter tout décalage de jour.
+let legacyFundamentalHistoryDate: Date = {
+    var c = DateComponents(); c.year = 2026; c.month = 11; c.day = 15; c.hour = 12
+    return Calendar.current.date(from: c) ?? Date(timeIntervalSince1970: 1_794_744_000)
+}()
+
 struct FundamentalValueHistory: Identifiable, Codable {
     var id = UUID()
     var criterionId: String
