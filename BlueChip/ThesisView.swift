@@ -30,6 +30,7 @@ struct ThesisView: View {
     @Query(sort: \WatchlistItem.ticker) private var watchlistItems: [WatchlistItem]
     @Query private var thesisList: [InvestmentJournal]
     
+    @AppStorage("valuation_marginOfSafety") private var marginOfSafety: Double = 10.0
     @State private var editingTicker: String? = nil
     @State private var readingLogEntry: GlobalJournalEntry? = nil
     @State private var showAddLogSheet: Bool = false
@@ -123,9 +124,48 @@ struct ThesisView: View {
         }
     }
 
+    func thesis(for pos: Position) -> InvestmentJournal? {
+        thesisList.first(where: { $0.ticker == pos.ticker })
+    }
+
+    func metrics(for pos: Position, thesis: InvestmentJournal) -> ThesisMetrics {
+        let total = positions.reduce(0) { $0 + $1.currentValueEUR }
+        let criteria = viewModel.fundamentalCriteria
+        let maxScore = criteria.reduce(0) { $0 + $1.weight * 2.0 }
+        var quality: Double? = nil
+        if let values = pos.fundamentalValues, !values.isEmpty, maxScore > 0 {
+            let score = criteria.reduce(0.0) { sum, crit in
+                guard let v = values[crit.id.uuidString] else { return sum }
+                return sum + ScoreEngine.getScoreStatus(value: v, criterion: crit).points
+            }
+            quality = score / maxScore
+        }
+        let hasFairPrice = pos.valGuruFocusPrice > 0 || pos.valTipRanksPrice > 0
+        return ThesisMetrics(
+            weight: total > 0 ? pos.currentValueEUR / total : 0,
+            value: pos.currentValueEUR,
+            plPercent: pos.roiPercent,
+            qualityPct: quality,
+            fairUpside: hasFairPrice ? pos.fairPriceUpside(marginOfSafety: marginOfSafety) : nil,
+            logsCount: thesis.logEntries.count,
+            lastLogDate: thesis.lastLogDate
+        )
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
+
+                // HEADER : 8 CASES
+                ThesisDashboardSection(
+                    viewModel: viewModel,
+                    positions: positions,
+                    thesisFor: { thesis(for: $0) },
+                    allEntries: thesisList.flatMap { $0.logEntries },
+                    privacyMode: $privacyMode
+                )
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
                 
                 // BARRE DE RECHERCHE, FILTRES ET BOUTON ADD LOG
                 HStack(spacing: 16) {
@@ -180,7 +220,6 @@ struct ThesisView: View {
                     .buttonStyle(.borderedProminent)
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 20)
                 
                 // 1. LE FIL D'ACTUALITÉ GLOBAL
                 if !filteredLogs.isEmpty {
@@ -207,7 +246,7 @@ struct ThesisView: View {
                     HStack {
                         Text("Positions Core Convictions").font(.title2).fontWeight(.bold).foregroundColor(.secondary)
                         Spacer()
-                        Text("(Double-click a position to edit)").font(.caption).foregroundColor(.secondary).italic()
+                        Text("(Double-click a card or use the pencil to edit)").font(.caption).foregroundColor(.secondary).italic()
                     }.padding(.bottom, 4)
 
                     if filteredPositions.isEmpty {
@@ -225,7 +264,11 @@ struct ThesisView: View {
                         ForEach(filteredPositions, id: \.ticker) { position in
                             let thesis = thesisList.first(where: { $0.ticker == position.ticker }) ?? InvestmentJournal(ticker: position.ticker)
                             
-                            CompanyThesisCard(thesis: thesis, companyName: position.companyName, privacyMode: privacyMode, selectedSection: selectedSection)
+                            CompanyThesisCard(thesis: thesis, companyName: position.companyName, privacyMode: privacyMode, selectedSection: selectedSection,
+                                              logoData: position.logoData,
+                                              metrics: metrics(for: position, thesis: thesis),
+                                              currency: viewModel.preferredCurrency,
+                                              onEdit: { editingTicker = position.ticker })
                                 .onTapGesture(count: 2) {
                                     editingTicker = position.ticker
                                 }
@@ -385,6 +428,12 @@ struct CompanyThesisCard: View {
     let companyName: String
     var privacyMode: Bool
     var selectedSection: String = "All Sections"
+    var logoData: Data? = nil
+    var metrics: ThesisMetrics? = nil
+    var currency: String = "EUR"
+    var onEdit: (() -> Void)? = nil
+
+    @State private var isHovering = false
     
     var showAnatomy: Bool {
         (selectedSection == "All Sections" || selectedSection == "Business Anatomy") &&
@@ -412,124 +461,132 @@ struct CompanyThesisCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            // HEADER STYLE SOBRE
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(thesis.ticker).font(.headline).fontWeight(.bold)
-                    if !companyName.isEmpty {
-                        Text(companyName).font(.caption).foregroundColor(.secondary)
-                    }
-                }
-                
-                // Pastille Status
-                if thesis.thesisStatus != .none {
-                    Circle()
-                        .fill(thesis.thesisStatus.color)
-                        .frame(width: 8, height: 8)
-                        .padding(.leading, 8)
-                }
-                
-                Spacer()
+        VStack(alignment: .leading, spacing: 18) {
+            cardHeader
+
+            if let metrics {
+                ThesisDataStrip(metrics: metrics, currency: currency, privacyMode: privacyMode)
             }
-            
-            Divider()
-            
-            // 1. ANATOMY
+
             if showAnatomy {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Business Anatomy").font(.headline).fontWeight(.bold).foregroundColor(.blue)
-                    ReadOnlyField(title: "Value Proposition", text: thesis.valueProposition)
-                    ReadOnlyField(title: "Revenue Segmentation", text: thesis.revenueSegmentation)
-                    ReadOnlyField(title: "Customers & Concentration", text: thesis.customers.isEmpty ? "" : "\(thesis.customers) | \(thesis.customerConcentration)")
-                    ReadOnlyField(title: "Market Dynamics", text: thesis.targetMarket)
-                    ReadOnlyField(title: "Management & Ownership", text: thesis.leadership.isEmpty ? "" : "\(thesis.leadership) | \(thesis.ownership)")
-                    ReadOnlyField(title: "Competitors & Positioning", text: thesis.competitors.isEmpty ? "" : "\(thesis.competitors) | \(thesis.competitivePosition)")
-                    ReadOnlyField(title: "Is the sector dynamic and future-oriented?", text: thesis.sectorDynamics)
+                ThesisSectionBlock(title: "Business Anatomy", icon: "building.2.fill", color: .blue) {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 20, alignment: .top), GridItem(.flexible(), spacing: 20, alignment: .top)], alignment: .leading, spacing: 4) {
+                        ReadOnlyField(title: "Value Proposition", text: thesis.valueProposition)
+                        ReadOnlyField(title: "Revenue Segmentation", text: thesis.revenueSegmentation)
+                        ReadOnlyField(title: "Customers & Concentration", text: thesis.customers.isEmpty ? "" : "\(thesis.customers) | \(thesis.customerConcentration)")
+                        ReadOnlyField(title: "Market Dynamics", text: thesis.targetMarket)
+                        ReadOnlyField(title: "Management & Ownership", text: thesis.leadership.isEmpty ? "" : "\(thesis.leadership) | \(thesis.ownership)")
+                        ReadOnlyField(title: "Competitors & Positioning", text: thesis.competitors.isEmpty ? "" : "\(thesis.competitors) | \(thesis.competitivePosition)")
+                        ReadOnlyField(title: "Is the sector dynamic and future-oriented?", text: thesis.sectorDynamics)
+                    }
                 }
-                Divider()
             }
-            
-            // 2. THE MOAT
+
             if showMoat {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Competitive Advantage").font(.headline).fontWeight(.bold).foregroundColor(.blue)
-                    if thesis.hasNetworkEffect { ReadOnlyMoat(title: "Network Effect", notes: thesis.networkEffectNotes) }
-                    if thesis.hasSwitchingCosts { ReadOnlyMoat(title: "Switching Costs", notes: thesis.switchingCostsNotes) }
-                    if thesis.hasIntangibles { ReadOnlyMoat(title: "Intangibles", notes: thesis.intangiblesNotes) }
-                    if thesis.hasCostAdvantage { ReadOnlyMoat(title: "Cost Advantage", notes: thesis.costAdvantageNotes) }
-                    if thesis.hasEfficientScale { ReadOnlyMoat(title: "Efficient Scale", notes: thesis.efficientScaleNotes) }
+                ThesisSectionBlock(title: "Competitive Advantage", icon: "shield.lefthalf.filled", color: .teal) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
+                        if thesis.hasNetworkEffect { ReadOnlyMoat(title: "Network Effect", notes: thesis.networkEffectNotes) }
+                        if thesis.hasSwitchingCosts { ReadOnlyMoat(title: "Switching Costs", notes: thesis.switchingCostsNotes) }
+                        if thesis.hasIntangibles { ReadOnlyMoat(title: "Intangibles", notes: thesis.intangiblesNotes) }
+                        if thesis.hasCostAdvantage { ReadOnlyMoat(title: "Cost Advantage", notes: thesis.costAdvantageNotes) }
+                        if thesis.hasEfficientScale { ReadOnlyMoat(title: "Efficient Scale", notes: thesis.efficientScaleNotes) }
+                    }
                 }
-                Divider()
             }
-            
-            // 3 & 4. THREATS & EXIT STRATEGY
+
             if showThreats || showExit {
-                HStack(alignment: .top, spacing: 30) {
+                HStack(alignment: .top, spacing: 16) {
                     if showThreats {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Bear Case Threats").font(.headline).fontWeight(.bold).foregroundColor(.orange)
-                            ForEach(thesis.bearCaseThreats, id: \.self) { threat in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("• \(threat)").font(.callout).fontWeight(.semibold)
-                                    if let notes = thesis.bearCaseNotes[threat], !notes.isEmpty {
-                                        Text(notes).font(.caption).foregroundColor(.secondary).padding(.leading, 12)
-                                    }
-                                }
-                            }
+                        ThesisSectionBlock(title: "Bear Case Threats", icon: "exclamationmark.triangle.fill", color: .orange) {
+                            bulletList(thesis.bearCaseThreats, notes: thesis.bearCaseNotes, color: .orange)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    
                     if showExit {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Exit Strategy").font(.headline).fontWeight(.bold).foregroundColor(.red)
-                            ForEach(thesis.exitStrategyRules, id: \.self) { rule in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("• \(rule)").font(.callout).fontWeight(.semibold)
-                                    if let notes = thesis.exitStrategyNotes[rule], !notes.isEmpty {
-                                        Text(notes).font(.caption).foregroundColor(.secondary).padding(.leading, 12)
-                                    }
-                                }
-                            }
+                        ThesisSectionBlock(title: "Exit Strategy", icon: "door.left.hand.open", color: .red) {
+                            bulletList(thesis.exitStrategyRules, notes: thesis.exitStrategyNotes, color: .red)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                Divider().padding(.top, 10)
             }
-            
-            // 5. POST-MORTEM
+
             if showPostMortem {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Post-Mortem (Lessons Learned)").font(.headline).fontWeight(.bold).foregroundColor(.purple)
-                    Text(thesis.postMortem)
-                        .font(.callout)
-                        .italic()
-                        .padding()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.purple.opacity(0.05))
-                        .cornerRadius(8)
+                ThesisSectionBlock(title: "Post-Mortem (Lessons Learned)", icon: "lightbulb.fill", color: .purple) {
+                    Text(thesis.postMortem).font(.callout).italic().lineSpacing(3)
                 }
             }
-            
+
             if !showAnatomy && !showMoat && !showThreats && !showExit && !showPostMortem {
-                Text("Double-click to start analyzing this company.")
-                    .font(.body).foregroundColor(.secondary).italic()
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 20)
-            } else {
-                Text("Double-click to edit")
-                    .font(.caption).foregroundColor(.secondary.opacity(0.6))
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.top, 10)
+                VStack(spacing: 8) {
+                    Image(systemName: "doc.text.magnifyingglass").font(.system(size: 28)).foregroundColor(.secondary.opacity(0.5))
+                    Text("No thesis yet. Click the pencil to start analyzing this company.")
+                        .font(.callout).foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
             }
         }
-        .padding(30)
+        .padding(24)
         .frame(maxWidth: .infinity, alignment: .top)
-        .background(Color(NSColor.controlBackgroundColor))
-        .cornerRadius(16)
-        .shadow(color: Color.black.opacity(0.05), radius: 4, x: 0, y: 2)
+        .background(RoundedRectangle(cornerRadius: 16).fill(Color(NSColor.controlBackgroundColor)))
+        .overlay(alignment: .leading) {
+            if thesis.thesisStatus != .none {
+                UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16)
+                    .fill(thesis.thesisStatus.color)
+                    .frame(width: 5)
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.gray.opacity(isHovering ? 0.3 : 0.12), lineWidth: 1))
+        .shadow(color: Color.black.opacity(isHovering ? 0.08 : 0.04), radius: isHovering ? 8 : 4, x: 0, y: 2)
+        .onHover { isHovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: isHovering)
+    }
+
+    private var cardHeader: some View {
+        HStack(spacing: 14) {
+            ThesisCompanyLogo(ticker: thesis.ticker, logoData: logoData)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(thesis.ticker).font(.system(size: 20, weight: .bold, design: .rounded))
+                if !companyName.isEmpty {
+                    Text(companyName).font(.callout).foregroundColor(.secondary)
+                }
+            }
+            if thesis.thesisStatus != .none {
+                Text(thesis.thesisStatus.rawValue)
+                    .font(.caption).fontWeight(.semibold)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Capsule().fill(thesis.thesisStatus.color.opacity(0.15)))
+                    .foregroundColor(thesis.thesisStatus.color)
+            }
+            Spacer()
+            ThesisCompletenessBadge(thesis: thesis)
+            if let onEdit {
+                Button(action: onEdit) {
+                    Image(systemName: "pencil")
+                        .font(.callout.weight(.semibold))
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(Color.accentColor.opacity(0.12)))
+                        .foregroundColor(.accentColor)
+                }
+                .buttonStyle(.plain)
+                .help("Edit thesis")
+            }
+        }
+    }
+
+    private func bulletList(_ items: [String], notes: [String: String], color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(items, id: \.self) { item in
+                HStack(alignment: .top, spacing: 8) {
+                    Circle().fill(color).frame(width: 6, height: 6).padding(.top, 6)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item).font(.callout).fontWeight(.semibold)
+                        if let note = notes[item], !note.isEmpty {
+                            Text(note).font(.caption).foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -753,38 +810,49 @@ struct GlobalJournalEntry: Identifiable {
 
 struct GlobalLogCard: View {
     let globalEntry: GlobalJournalEntry
-    let dateFormatter: DateFormatter = { let f = DateFormatter(); f.dateStyle = .medium; return f }()
-    
+    @State private var isHovering = false
+
+    private var sentimentColor: Color {
+        globalEntry.entry.sentiment == .none ? .gray : globalEntry.entry.sentiment.color
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(globalEntry.ticker).font(.headline).fontWeight(.black)
-                Spacer()
-                Text(dateFormatter.string(from: globalEntry.entry.date)).font(.caption).foregroundColor(.secondary)
-            }
-            
-            HStack {
+            HStack(spacing: 8) {
+                Text(globalEntry.ticker).font(.system(size: 16, weight: .bold, design: .rounded))
                 Text(globalEntry.entry.tag)
-                    .font(.caption).fontWeight(.bold)
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(Color.blue.opacity(0.1)).foregroundColor(.blue).cornerRadius(6)
-                
-                if globalEntry.entry.sentiment != .none {
-                    Circle()
-                        .fill(globalEntry.entry.sentiment.color)
-                        .frame(width: 10, height: 10)
-                        .padding(.leading, 4)
+                    .font(.caption).fontWeight(.semibold)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(Color.blue.opacity(0.1))).foregroundColor(.blue)
+                Spacer()
+                Text(globalEntry.entry.date.formatted(date: .abbreviated, time: .omitted))
+                    .font(.caption).foregroundColor(.secondary)
+            }
+
+            Text(globalEntry.entry.content)
+                .font(.callout).foregroundColor(.primary.opacity(0.85))
+                .lineLimit(3).multilineTextAlignment(.leading)
+
+            if globalEntry.entry.sentiment != .none {
+                HStack(spacing: 6) {
+                    Circle().fill(sentimentColor).frame(width: 7, height: 7)
+                    Text(globalEntry.entry.sentiment.rawValue).font(.caption2).fontWeight(.medium).foregroundColor(sentimentColor)
                 }
             }
-            
-            Text(globalEntry.entry.content)
-                .font(.subheadline).lineLimit(3).multilineTextAlignment(.leading)
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Color(NSColor.controlBackgroundColor))
-        .cornerRadius(14)
-        .shadow(color: Color.black.opacity(0.05), radius: 3, x: 0, y: 1)
+        .padding(16)
+        .padding(.leading, 4)
+        .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color(NSColor.controlBackgroundColor)))
+        .overlay(alignment: .leading) {
+            UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: 14)
+                .fill(sentimentColor.opacity(0.8))
+                .frame(width: 4)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.gray.opacity(isHovering ? 0.3 : 0.12), lineWidth: 1))
+        .shadow(color: Color.black.opacity(isHovering ? 0.08 : 0.04), radius: isHovering ? 6 : 3, x: 0, y: 1)
+        .onHover { isHovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: isHovering)
     }
 }
 
@@ -804,16 +872,18 @@ struct ReadOnlyField: View {
 struct ReadOnlyMoat: View {
     let title: String; let notes: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Image(systemName: "checkmark.circle.fill").foregroundColor(.green).font(.callout)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.seal.fill").foregroundColor(.teal).font(.callout)
                 Text(title).font(.callout).fontWeight(.bold)
             }
             if !notes.isEmpty {
-                Text(notes).font(.callout).foregroundColor(.secondary).padding(.leading, 24)
+                Text(notes).font(.caption).foregroundColor(.secondary).lineSpacing(2)
             }
         }
-        .padding(.bottom, 8)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(NSColor.controlBackgroundColor)))
     }
 }
 
