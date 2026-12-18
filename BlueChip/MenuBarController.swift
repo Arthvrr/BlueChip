@@ -1,0 +1,225 @@
+import SwiftUI
+import SwiftData
+import AppKit
+
+// =========================================================================
+// MARK: - APP DELEGATE (Barre des menus native, sans activer l'app)
+// =========================================================================
+// MenuBarExtra(.window) active toute l'app à chaque ouverture : la fenêtre principale
+// revient au premier plan et une app cachée (Cmd+H) est ré-affichée.
+// Ici on utilise un NSStatusItem + un NSPanel "nonactivating" : le panneau reçoit
+// les clics sans activer BlueChip, la fenêtre principale ne bouge pas.
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    
+    // L'unique ViewModel partagé entre la fenêtre principale et la barre des menus
+    let viewModel = PortfolioViewModel()
+    
+    private var menuBarController: MenuBarController?
+    
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        menuBarController = MenuBarController(viewModel: viewModel)
+    }
+    
+    // Retour dans l'app (Cmd+Tab...) : ré-affiche les fenêtres retirées pour le panneau
+    func applicationDidBecomeActive(_ notification: Notification) {
+        menuBarController?.restoreMainWindowsIfNeeded()
+    }
+    
+    // Clic sur l'icône du Dock : on ré-affiche les fenêtres éventuellement masquées par la barre des menus
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        menuBarController?.restoreMainWindows()
+        return true
+    }
+}
+
+// =========================================================================
+// MARK: - PANNEAU NON ACTIVANT
+// =========================================================================
+
+final class MenuBarPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    
+    override func cancelOperation(_ sender: Any?) { // Touche Échap
+        orderOut(nil)
+    }
+}
+
+// =========================================================================
+// MARK: - CONTRÔLEUR DE LA BARRE DES MENUS
+// =========================================================================
+
+final class MenuBarController: NSObject {
+    
+    static let closePanelNotification = NSNotification.Name("CloseMenuBarPanel")
+    static let openMainAppNotification = NSNotification.Name("OpenMainAppFromMenuBar")
+    
+    private let viewModel: PortfolioViewModel
+    private let statusItem: NSStatusItem
+    private let panel: MenuBarPanel
+    
+    private var globalClickMonitor: Any?
+    private var localClickMonitor: Any?
+    
+    // Fenêtres principales retirées de l'écran pour ouvrir le panneau alors que l'app était cachée (Cmd+H)
+    private var windowsHiddenForPanel: [NSWindow] = []
+    
+    init(viewModel: PortfolioViewModel) {
+        self.viewModel = viewModel
+        self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        self.panel = MenuBarPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 480),
+            styleMask: [.nonactivatingPanel, .fullSizeContentView, .borderless],
+            backing: .buffered,
+            defer: true
+        )
+        super.init()
+        
+        configureStatusItem()
+        configurePanel()
+        
+        NotificationCenter.default.addObserver(self, selector: #selector(closePanelFromNotification), name: Self.closePanelNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(openMainApp), name: Self.openMainAppNotification, object: nil)
+    }
+    
+    private func configureStatusItem() {
+        guard let button = statusItem.button else { return }
+        let image = NSImage(named: "MenuBarIcon")
+        image?.isTemplate = true
+        image?.size = NSSize(width: 18, height: 18)
+        button.image = image
+        button.toolTip = "BlueChip"
+        button.target = self
+        button.action = #selector(togglePanel)
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    }
+    
+    private func configurePanel() {
+        panel.isFloatingPanel = true
+        panel.level = .popUpMenu
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.isMovable = false
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        
+        // Fond "vibrancy" façon menu macOS, avec coins arrondis
+        let visualEffect = NSVisualEffectView()
+        visualEffect.material = .popover
+        visualEffect.blendingMode = .behindWindow
+        visualEffect.state = .active
+        visualEffect.wantsLayer = true
+        visualEffect.layer?.cornerRadius = 10
+        visualEffect.layer?.masksToBounds = true
+        
+        let hosting = NSHostingView(rootView:
+            MenuBarDashboardView(viewModel: viewModel)
+                .modelContainer(BlueChipApp.sharedModelContainer)
+        )
+        hosting.translatesAutoresizingMaskIntoConstraints = false
+        visualEffect.addSubview(hosting)
+        NSLayoutConstraint.activate([
+            hosting.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
+            hosting.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor),
+            hosting.topAnchor.constraint(equalTo: visualEffect.topAnchor),
+            hosting.bottomAnchor.constraint(equalTo: visualEffect.bottomAnchor)
+        ])
+        panel.contentView = visualEffect
+    }
+    
+    // MARK: - Ouverture / Fermeture
+    
+    @objc private func togglePanel() {
+        panel.isVisible ? closePanel() : showPanel()
+    }
+    
+    private func showPanel() {
+        // Si la fenêtre principale n'a jamais été ouverte, on charge les données pour le panneau
+        if viewModel.modelContext == nil {
+            viewModel.fetchData(context: BlueChipApp.sharedModelContainer.mainContext)
+        }
+        
+        // App cachée avec Cmd+H : seul le panneau doit apparaître. Les fenêtres principales reviennent
+        // via "Open BlueChip Full App", l'icône du Dock ou Cmd+Tab.
+        // Note : quand l'app est cachée, ses fenêtres ont isVisible == false. On démasque donc d'abord
+        // (sans activer l'app), puis on retire immédiatement les fenêtres principales réapparues.
+        if NSApp.isHidden {
+            NSApp.unhideWithoutActivation()
+            let reappeared = NSApp.windows.filter { $0 !== panel && $0.isVisible && $0.canBecomeMain }
+            reappeared.forEach { $0.orderOut(nil) }
+            windowsHiddenForPanel.append(contentsOf: reappeared)
+        }
+        
+        positionPanel()
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        startClickMonitors()
+    }
+    
+    private func closePanel() {
+        panel.orderOut(nil)
+        stopClickMonitors()
+    }
+    
+    @objc private func closePanelFromNotification() { closePanel() }
+    
+    private func positionPanel() {
+        guard let button = statusItem.button, let buttonWindow = button.window else { return }
+        let buttonRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        let size = panel.contentView?.fittingSize ?? panel.frame.size
+        let panelSize = NSSize(width: max(size.width, 320), height: max(size.height, 200))
+        
+        var x = buttonRect.midX - panelSize.width / 2
+        if let screen = buttonWindow.screen ?? NSScreen.main {
+            let visible = screen.visibleFrame
+            x = min(max(x, visible.minX + 8), visible.maxX - panelSize.width - 8)
+        }
+        let y = buttonRect.minY - panelSize.height - 4
+        panel.setFrame(NSRect(x: x, y: y, width: panelSize.width, height: panelSize.height), display: true)
+    }
+    
+    // Ferme le panneau dès qu'on clique ailleurs (autre app ou fenêtre BlueChip)
+    private func startClickMonitors() {
+        stopClickMonitors()
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.closePanel()
+        }
+        localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self else { return event }
+            if event.window !== self.panel && event.window !== self.statusItem.button?.window {
+                self.closePanel()
+            }
+            return event
+        }
+    }
+    
+    private func stopClickMonitors() {
+        if let monitor = globalClickMonitor { NSEvent.removeMonitor(monitor); globalClickMonitor = nil }
+        if let monitor = localClickMonitor { NSEvent.removeMonitor(monitor); localClickMonitor = nil }
+    }
+    
+    // MARK: - Ouvrir l'app complète (bouton "Open BlueChip Full App" / "Unlock")
+    
+    @objc func openMainApp() {
+        closePanel()
+        restoreMainWindows()
+        NSApp.activate(ignoringOtherApps: true)
+        if !NSApp.windows.contains(where: { $0 !== panel && $0.canBecomeMain && $0.isVisible }) {
+            NSApp.sendAction(#selector(NSWindowController.showWindow(_:)), to: nil, from: nil)
+        }
+    }
+    
+    /// Appelé quand l'app redevient active (Cmd+Tab, Dock...) : on remet les fenêtres retirées pour le panneau.
+    func restoreMainWindowsIfNeeded() {
+        guard !windowsHiddenForPanel.isEmpty, !panel.isVisible else { return }
+        restoreMainWindows()
+    }
+    
+    func restoreMainWindows() {
+        windowsHiddenForPanel.forEach { $0.makeKeyAndOrderFront(nil) }
+        windowsHiddenForPanel.removeAll()
+    }
+}

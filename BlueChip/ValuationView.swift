@@ -124,6 +124,7 @@ struct ValuationView: View {
             )
         }
         // FULL SCREEN CHARTS
+        .chartZoomRoute(tab: .valuation, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in
             ValuationFullScreenChartView(
                 zoomType: type,

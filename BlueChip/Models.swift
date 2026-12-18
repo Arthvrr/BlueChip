@@ -223,9 +223,12 @@ struct FundamentalValueHistory: Identifiable, Codable {
         }
     
     // Les propriétés calculées sont ignorées par la base de données (ce qui est parfait)
-    @Transient var investedAmountEUR: Double { quantity * averageCost * (currency == "USD" ? usdToEurRate : 1.0) }
-    @Transient var currentValueEUR: Double { quantity * currentPrice * (currency == "USD" ? usdToEurRate : 1.0) }
-    @Transient var totalDividendEUR: Double { quantity * annualDividendNet * (currency == "USD" ? usdToEurRate : 1.0) }
+    // `usdToEurRate` (nom conservé pour la compatibilité SwiftData) stocke le taux devise de cotation -> preferredCurrency,
+    // quelle que soit la devise (USD, GBP, GBp, CHF...). Il est mis à jour par refreshPrices().
+    @Transient var conversionRate: Double { usdToEurRate > 0 ? usdToEurRate : 1.0 }
+    @Transient var investedAmountEUR: Double { quantity * averageCost * conversionRate }
+    @Transient var currentValueEUR: Double { quantity * currentPrice * conversionRate }
+    @Transient var totalDividendEUR: Double { quantity * annualDividendNet * conversionRate }
     @Transient var roiValue: Double { currentValueEUR - investedAmountEUR }
     @Transient var roiPercent: Double { investedAmountEUR > 0 ? roiValue / investedAmountEUR : 0 }
     @Transient var daysHeld: Int { max(1, Calendar.current.dateComponents([.day], from: purchaseDate, to: Date()).day ?? 1) }
@@ -447,17 +450,37 @@ struct LegacyPortfolioSaveData: Codable {
     // UserDefaults / AppStorage Preferences
     var userPreferences: [String: String]?
     
+    // Ajouts sauvegarde complète (tous optionnels : les anciens fichiers restent lisibles)
+    var backupVersion: Int?
+    var investmentJournals: [LegacyInvestmentJournal]?
+    var aiChatHistories: [String: [ChatMessage]]?          // Historique Copilot IA par onglet
+    var dividendTrackerData: [String: [String: Double]]?   // Suivi mensuel "divTracker_<année>_<mois>"
 }
 
-struct LegacyPosition: Codable { var id: UUID; let ticker: String; var quantity: Double; var averageCost: Double; var currentPrice: Double; var currency: String; var usdToEurRate: Double; var annualDividendNet: Double; var country: String; var sector: String; var marketCap: String; var dividendMonths: Set<Int>; var purchaseDate: Date; var dividendGrowth5Y: Double; var revenueExposures: [RevenueSegment]?; var fundamentalValues: [String: Double]?; var fundamentalHistory: [FundamentalValueHistory]?; var targetPrice: Double?; var guruFocusPrice: Double?; var tipRanksPrice: Double?; var currentPE: Double?; var forwardPE: Double?; var historicalPE10Y: Double?; var peg: Double?; var pFcf: Double? }
+struct LegacyPosition: Codable { var id: UUID; let ticker: String; var quantity: Double; var averageCost: Double; var currentPrice: Double; var currency: String; var usdToEurRate: Double; var annualDividendNet: Double; var country: String; var sector: String; var marketCap: String; var dividendMonths: Set<Int>; var purchaseDate: Date; var dividendGrowth5Y: Double; var revenueExposures: [RevenueSegment]?; var fundamentalValues: [String: Double]?; var fundamentalHistory: [FundamentalValueHistory]?; var targetPrice: Double?; var guruFocusPrice: Double?; var tipRanksPrice: Double?; var currentPE: Double?; var forwardPE: Double?; var historicalPE10Y: Double?; var peg: Double?; var pFcf: Double?; var companyName: String? = nil; var logoData: Data? = nil; var logoScale: Double? = nil; var investorRelationsURL: String? = nil }
 struct LegacyDividendYear: Codable { var id: UUID; var year: Int; var jan: Double; var feb: Double; var mar: Double; var apr: Double; var may: Double; var jun: Double; var jul: Double; var aug: Double; var sep: Double; var oct: Double; var nov: Double; var dec: Double }
-struct LegacyCalendarEvent: Codable { var id: UUID; var date: Date; var type: CalendarEventType; var ticker: String; var note: String }
+struct LegacyCalendarEvent: Codable { var id: UUID; var date: Date; var type: CalendarEventType; var ticker: String; var note: String; var hasTime: Bool? = nil; var urlLink: String? = nil; var estRevenue: Double? = nil; var actRevenue: Double? = nil; var estEPS: Double? = nil; var actEPS: Double? = nil }
 struct LegacyBenchmarkIndex: Codable { var id: UUID; var name: String; var returns: [Int: Double]; var referenceLink: String? }
 struct LegacyTransaction: Codable { var id: UUID; var date: Date; var type: TransactionType; var ticker: String; var quantity: Double; var amountEUR: Double; var note: String; var customFields: [String: Double] }
 struct LegacyGrowthYear: Codable { var id: UUID; var year: Int; var startWallet: Double; var invested: Double; var endWallet: Double; var totalInvest: Double }
-struct LegacyFundamentalCriterion: Codable { var id: UUID; var name: String; var section: String; var weight: Double; var type: CriterionType; var isHigherBetter: Bool; var premiumThreshold: Double; var standardThreshold: Double }
+struct LegacyFundamentalCriterion: Codable { var id: UUID; var name: String; var section: String; var weight: Double; var type: CriterionType; var isHigherBetter: Bool; var premiumThreshold: Double; var standardThreshold: Double; var referenceLink: String? = nil; var order: Int? = nil }
 struct LegacyWealthAsset: Codable { var id: UUID; var name: String; var invested: Double; var current: Double; var isAutoFilled: Bool }
 struct LegacyWealthLiability: Codable { var id: UUID; var name: String; var amount: Double; var initialAmount: Double? }
+struct LegacyJournalEntry: Codable { var id: UUID; var date: Date; var tag: String; var content: String; var sentimentRaw: String? }
+
+struct LegacyInvestmentJournal: Codable {
+    var ticker: String
+    var valueProposition: String?; var targetMarket: String?; var customers: String?; var customerConcentration: String?
+    var leadership: String?; var ownership: String?; var revenueSegmentation: String?; var competitors: String?
+    var competitivePosition: String?; var sectorDynamics: String?
+    var postMortem: String?; var thesisStatusRaw: String?
+    var hasNetworkEffect: Bool?; var hasSwitchingCosts: Bool?; var hasIntangibles: Bool?; var hasCostAdvantage: Bool?; var hasEfficientScale: Bool?
+    var networkEffectNotes: String?; var switchingCostsNotes: String?; var intangiblesNotes: String?; var costAdvantageNotes: String?; var efficientScaleNotes: String?
+    var bearCaseThreats: [String]?; var exitStrategyRules: [String]?
+    var bearCaseNotes: [String: String]?; var exitStrategyNotes: [String: String]?
+    var logEntries: [LegacyJournalEntry]?
+}
+
 struct LegacyWatchlistItem: Codable {
     var id: UUID
     var ticker: String

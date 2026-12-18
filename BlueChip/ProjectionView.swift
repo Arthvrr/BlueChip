@@ -202,6 +202,7 @@ struct ProjectionView: View {
             .padding()
         }
         .background(Color(NSColor.windowBackgroundColor))
+        .chartZoomRoute(tab: .projection, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in
             ProjectionFullScreenChartView(
                 zoomType: type,

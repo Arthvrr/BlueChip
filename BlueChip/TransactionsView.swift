@@ -162,6 +162,7 @@ struct TransactionsView: View {
         .sheet(isPresented: $showAddColumnSheet) {
             AddCustomColumnView(viewModel: viewModel)
         }
+        .chartZoomRoute(tab: .transactions, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in
             TransactionsFullScreenChartView(zoomType: type, viewModel: viewModel, tx: filteredGlobalTransactions, privacyMode: $privacyMode)
         }

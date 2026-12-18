@@ -270,31 +270,8 @@ struct ContentView: View {
     // ==========================================
     
     private func performRefresh() {
-        Task {
-            await viewModel.refreshPrices()
-            let service = YahooFinanceService()
-            let targetCurrency = await MainActor.run { viewModel.preferredCurrency }
-            
-            // MODIFIÉ : On adapte dynamiquement la requête de taux d'échange en fonction de la devise préférée
-            if targetCurrency.uppercased() == "USD" {
-                await MainActor.run {
-                    for pos in viewModel.positions {
-                        if pos.currency.uppercased() == "USD" { pos.usdToEurRate = 1.0 }
-                    }
-                    viewModel.objectWillChange.send()
-                }
-            } else {
-                if let fxData = await service.fetchStockData(for: "\(targetCurrency.uppercased())=X") {
-                    await MainActor.run {
-                        for pos in viewModel.positions {
-                            if pos.currency.uppercased() == "USD" { pos.usdToEurRate = fxData.price }
-                            else if pos.currency.uppercased() == targetCurrency.uppercased() { pos.usdToEurRate = 1.0 }
-                        }
-                        viewModel.objectWillChange.send()
-                    }
-                }
-            }
-        }
+        // refreshPrices() met déjà à jour les cours ET les taux de change (toutes devises -> devise préférée)
+        Task { await viewModel.refreshPrices() }
     }
     
     private func lockApp() {

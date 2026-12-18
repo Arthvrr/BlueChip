@@ -73,6 +73,7 @@ struct DividendsView: View {
             .padding()
         }
         .sheet(isPresented: $showGoalSheet) { EditDividendGoalView(viewModel: viewModel) }
+        .chartZoomRoute(tab: .dividends, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in DividendFullScreenChartView(zoomType: type, viewModel: viewModel, privacyMode: $privacyMode) }
     }
 }
@@ -1518,6 +1519,12 @@ struct DividendsThisMonthSection: View {
                             }
                             Divider().frame(height: 30)
                             VStack(alignment: .leading) {
+                                // Somme des montants réellement reçus ce mois-ci
+                                Text("Received").font(.caption).foregroundColor(.secondary)
+                                Text(totalReceived.formatted(.currency(code: viewModel.preferredCurrency))).font(.title3).fontWeight(.bold).foregroundColor(.green).blur(radius: privacyMode ? 6 : 0)
+                            }
+                            Divider().frame(height: 30)
+                            VStack(alignment: .leading) {
                                 Text("Remaining").font(.caption).foregroundColor(.secondary)
                                 let remaining = max(0, totalExpected - totalReceived)
                                 Text(remaining.formatted(.currency(code: viewModel.preferredCurrency))).font(.title3).fontWeight(.bold).foregroundColor(.orange).blur(radius: privacyMode ? 6 : 0)
@@ -1533,7 +1540,7 @@ struct DividendsThisMonthSection: View {
                         // Tableau des saisies
                         VStack(spacing: 0) {
                             HStack {
-                                Text("Ticker").fontWeight(.bold).frame(width: 60, alignment: .leading)
+                                Text("Ticker").fontWeight(.bold).frame(width: 110, alignment: .leading)
                                 Text("Expected (Net)").fontWeight(.bold).frame(maxWidth: .infinity, alignment: .trailing)
                                 Text("Received").fontWeight(.bold).frame(width: 100, alignment: .trailing)
                             }
@@ -1552,8 +1559,12 @@ struct DividendsThisMonthSection: View {
                                         HStack {
                                             HStack(spacing: 6) {
                                                 Circle().fill(viewModel.color(for: pos.ticker)).frame(width: 8, height: 8)
+                                                // Tickers longs (ex: GOOGL, BRK.B, MC.PA) sur une seule ligne
                                                 Text(pos.ticker).fontWeight(.bold)
-                                            }.frame(width: 60, alignment: .leading)
+                                                    .lineLimit(1)
+                                                    .minimumScaleFactor(0.8)
+                                                    .help(pos.ticker)
+                                            }.frame(width: 110, alignment: .leading)
                                             
                                             Text(expectedNetAmountEUR.formatted(.currency(code: viewModel.preferredCurrency))).foregroundColor(.secondary).blur(radius: privacyMode ? 6 : 0).frame(maxWidth: .infinity, alignment: .trailing)
                                             

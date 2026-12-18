@@ -404,6 +404,7 @@ struct ExposureView: View {
         .sheet(item: $editingPosition) { pos in
             ExposureEditorSheet(viewModel: viewModel, position: pos)
         }
+        .chartZoomRoute(tab: .exposure, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in
             let totalPortfolioValue = viewModel.totalValue
             ExposureFullScreenChartView(

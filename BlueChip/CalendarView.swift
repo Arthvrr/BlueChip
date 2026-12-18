@@ -805,7 +805,7 @@ struct EventDetailSheet: View {
                         let paymentsPerYear = max(1.0, Double(pos.dividendMonths.count))
                         let singlePaymentPerShareUSD = pos.annualDividendNet / paymentsPerYear
                         let totalGrossUSD = singlePaymentPerShareUSD * pos.quantity
-                        let singlePaymentGrossEUR = totalGrossUSD * pos.usdToEurRate
+                        let singlePaymentGrossEUR = totalGrossUSD * pos.conversionRate
                         let singlePaymentNetEUR = singlePaymentGrossEUR * 0.85
                         let currencyCode = viewModel.preferredCurrency
                         
@@ -919,6 +919,7 @@ struct AddEditEventSheet: View {
     
     @State private var hasTime: Bool = false
     @State private var urlLink: String = ""
+    @State private var autoFilledIRLink: String? = nil
     @State private var estRevenue: Double? = nil
     @State private var actRevenue: Double? = nil
     @State private var estEPS: Double? = nil
@@ -991,12 +992,24 @@ struct AddEditEventSheet: View {
         return Array(Set(pTickers + wTickers)).sorted()
     }
     
+    private var isEarningsType: Bool { type.rawValue.lowercased().contains("earning") }
+    
+    /// Pour un event "Quarterly Earnings", reprend le lien Investor Relations enregistré sur la position du ticker.
+    /// Ne remplace jamais un lien saisi à la main ; un lien pré-rempli suit le changement de ticker.
     private func loadIRLink(for selectedTicker: String) {
-        guard !selectedTicker.isEmpty else { return }
-        if let pos = viewModel.positions.first(where: { $0.ticker == selectedTicker }), let existingURL = pos.investorRelationsURL, !existingURL.isEmpty {
-            if !isEditing || urlLink.isEmpty {
-                urlLink = existingURL
-            }
+        guard isEarningsType else { return }
+        let canOverwrite = urlLink.isEmpty || urlLink == autoFilledIRLink
+        guard canOverwrite else { return }
+        
+        if !selectedTicker.isEmpty,
+           let pos = viewModel.positions.first(where: { $0.ticker == selectedTicker }),
+           let existingURL = pos.investorRelationsURL, !existingURL.isEmpty {
+            urlLink = existingURL
+            autoFilledIRLink = existingURL
+        } else if !urlLink.isEmpty && urlLink == autoFilledIRLink {
+            // Le nouveau ticker n'a pas de lien : on retire celui pré-rempli pour l'ancien ticker
+            urlLink = ""
+            autoFilledIRLink = nil
         }
     }
     
@@ -1048,7 +1061,10 @@ struct AddEditEventSheet: View {
                                     Text("Event Type").font(.caption).foregroundColor(.secondary)
                                     Picker("", selection: $type) {
                                         ForEach(CalendarEventType.allCases, id: \.self) { t in Text(t.rawValue).tag(t) }
-                                    }.labelsHidden().frame(width: 180)
+                                    }
+                                    .onChange(of: type) { _, _ in loadIRLink(for: ticker) }
+                                    .onAppear { if !isEditing { loadIRLink(for: ticker) } }
+                                    .labelsHidden().frame(width: 180)
                                 }
                                 
                                 VStack(alignment: .leading, spacing: 6) {
@@ -1086,6 +1102,13 @@ struct AddEditEventSheet: View {
                                 HStack {
                                     Image(systemName: "link").foregroundColor(.secondary)
                                     TextField("Investor Relations URL (Optional)", text: $urlLink).textFieldStyle(.roundedBorder)
+                                    if let url = URL(string: urlLink), url.scheme != nil {
+                                        Link(destination: url) { Image(systemName: "arrow.up.right.square") }
+                                            .help("Open investor relations page")
+                                    }
+                                }
+                                if let auto = autoFilledIRLink, auto == urlLink {
+                                    Text("Loaded from \(ticker)'s position").font(.caption2).foregroundColor(.secondary)
                                 }
                                 
                                 Divider()
@@ -1166,7 +1189,7 @@ struct AddEditEventSheet: View {
                             let paymentsPerYear = max(1.0, Double(pos.dividendMonths.count))
                             let singlePaymentPerShareUSD = pos.annualDividendNet / paymentsPerYear
                             let totalGrossUSD = singlePaymentPerShareUSD * pos.quantity
-                            let singlePaymentGrossEUR = totalGrossUSD * pos.usdToEurRate
+                            let singlePaymentGrossEUR = totalGrossUSD * pos.conversionRate
                             let singlePaymentNetEUR = singlePaymentGrossEUR * 0.85
                             
                             GroupBox("Estimated Dividend Payout") {
@@ -1279,7 +1302,7 @@ struct AddEditEventSheet: View {
             let paymentsPerYear = max(1.0, Double(pos.dividendMonths.count))
             let singlePaymentPerShareUSD = pos.annualDividendNet / paymentsPerYear
             let totalGrossUSD = singlePaymentPerShareUSD * pos.quantity
-            let singlePaymentGrossEUR = totalGrossUSD * pos.usdToEurRate
+            let singlePaymentGrossEUR = totalGrossUSD * pos.conversionRate
             let singlePaymentNetEUR = singlePaymentGrossEUR * max(0.0, 1.0 - (viewModel.dividendTaxRate / 100.0))
             
             let sym = AppCurrency(rawValue: viewModel.preferredCurrency)?.symbol ?? "€"

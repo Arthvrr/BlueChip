@@ -103,6 +103,7 @@ struct BenchmarkView: View {
         }
         .sheet(isPresented: $showGoalSheet) { EditBenchmarkGoalView(viewModel: viewModel) }
         .sheet(isPresented: $showAddIndexSheet) { AddBenchmarkIndexView(viewModel: viewModel) }
+        .chartZoomRoute(tab: .benchmark, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in BenchmarkFullScreenChartView(zoomType: type, viewModel: viewModel, privacyMode: $privacyMode) }
         .sheet(item: $editingIndex) { idx in EditBenchmarkIndexView(viewModel: viewModel, index: idx)}
     }

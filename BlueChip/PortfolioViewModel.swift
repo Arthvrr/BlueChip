@@ -2,26 +2,129 @@ import SwiftUI
 import Combine
 import SwiftData
 
+// =========================================================================
+// MARK: - CURRENCY HELPERS
+// =========================================================================
+
+enum CurrencyConverter {
+    /// Yahoo quotes some markets in minor units (e.g. LSE in pence "GBp").
+    /// Returns the ISO major currency and the divisor to go from the quote unit to the major unit.
+    static func normalize(_ code: String) -> (major: String, divisor: Double) {
+        switch code {
+        case "GBp", "GBX": return ("GBP", 100)
+        case "ZAc", "ZAC": return ("ZAR", 100)
+        case "ILA": return ("ILS", 100)
+        default: return (code.uppercased(), 1)
+        }
+    }
+}
+
+// =========================================================================
+// MARK: - YAHOO FINANCE SERVICE
+// =========================================================================
+
+struct YahooQuoteData {
+    let price: Double
+    let currency: String
+    let previousClose: Double?
+    let marketTime: Date?
+}
+
 class YahooFinanceService {
-    func fetchStockData(for ticker: String) async -> (price: Double, currency: String)? {
-        let cleanTicker = ticker.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(cleanTicker)?interval=1d") else { return nil }
-        do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any]
-            if let chart = json?["chart"] as? [String: Any], let result = chart["result"] as? [[String: Any]],
-               let meta = result.first?["meta"] as? [String: Any], let price = meta["regularMarketPrice"] as? Double {
-                return (price, meta["currency"] as? String ?? "EUR")
-            }
-        } catch { print("Yahoo Error: \(error.localizedDescription)") }
-        return nil
+    
+    private func makeRequest(_ url: URL) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 15
+        return request
     }
     
-    // MODIFIÉ : Récupère le taux de n'importe quelle devise vers n'importe quelle devise
-    func fetchExchangeRate(from base: String, to target: String) async -> Double {
-        if base == target { return 1.0 }
-        let ticker = "\(base)\(target)=X"
-        return await fetchStockData(for: ticker)?.price ?? 1.0
+    private func chartURL(for ticker: String, range: String) -> URL? {
+        let cleanTicker = ticker.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTicker.isEmpty,
+              let encoded = cleanTicker.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
+        return URL(string: "https://query1.finance.yahoo.com/v8/finance/chart/\(encoded)?interval=1d&range=\(range)")
+    }
+    
+    private func fetchChartResult(for ticker: String, range: String) async -> [String: Any]? {
+        guard let url = chartURL(for: ticker, range: range) else { return nil }
+        do {
+            let (data, response) = try await URLSession.shared.data(for: makeRequest(url))
+            if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+                print("Yahoo HTTP \(http.statusCode) for \(ticker)")
+                return nil
+            }
+            let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any]
+            let chart = json?["chart"] as? [String: Any]
+            return (chart?["result"] as? [[String: Any]])?.first
+        } catch {
+            print("Yahoo Error (\(ticker)): \(error.localizedDescription)")
+            return nil
+        }
+    }
+    
+    /// Current quote + previous session close (used for the real daily change).
+    func fetchStockData(for ticker: String) async -> YahooQuoteData? {
+        guard let result = await fetchChartResult(for: ticker, range: "1d"),
+              let meta = result["meta"] as? [String: Any],
+              let price = (meta["regularMarketPrice"] as? NSNumber)?.doubleValue else { return nil }
+        
+        let previousClose = (meta["previousClose"] as? NSNumber)?.doubleValue
+            ?? (meta["chartPreviousClose"] as? NSNumber)?.doubleValue
+        let marketTime = (meta["regularMarketTime"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
+        
+        return YahooQuoteData(price: price,
+                              currency: meta["currency"] as? String ?? "EUR",
+                              previousClose: previousClose,
+                              marketTime: marketTime)
+    }
+    
+    /// Daily closes (adjusted when available), keyed by UTC day "yyyy-MM-dd".
+    func fetchDailyCloses(for ticker: String, range: String = "1y") async -> [String: Double]? {
+        guard let result = await fetchChartResult(for: ticker, range: range),
+              let timestamps = result["timestamp"] as? [NSNumber],
+              let indicators = result["indicators"] as? [String: Any] else { return nil }
+        
+        let adjClose = ((indicators["adjclose"] as? [[String: Any]])?.first?["adjclose"] as? [Any])
+        let close = ((indicators["quote"] as? [[String: Any]])?.first?["close"] as? [Any])
+        guard let values = adjClose ?? close, values.count == timestamps.count else { return nil }
+        
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyy-MM-dd"
+        
+        var closes: [String: Double] = [:]
+        for (ts, raw) in zip(timestamps, values) {
+            guard let value = (raw as? NSNumber)?.doubleValue, value > 0 else { continue }
+            closes[formatter.string(from: Date(timeIntervalSince1970: ts.doubleValue))] = value
+        }
+        return closes.isEmpty ? nil : closes
+    }
+    
+    /// Rate converting 1 unit of `base` (as quoted by Yahoo, minor units included) into `target`.
+    /// Returns nil when no rate is available (network failure and no cached rate), so callers keep their last good rate.
+    func fetchExchangeRate(from base: String, to target: String) async -> Double? {
+        let (baseMajor, baseDivisor) = CurrencyConverter.normalize(base)
+        let (targetMajor, targetDivisor) = CurrencyConverter.normalize(target)
+        if baseMajor == targetMajor { return targetDivisor / baseDivisor }
+        
+        let cacheKey = "fx_cache_\(baseMajor)\(targetMajor)"
+        var rate: Double? = await fetchStockData(for: "\(baseMajor)\(targetMajor)=X")?.price
+        if rate == nil || rate! <= 0,
+           let inverse = await fetchStockData(for: "\(targetMajor)\(baseMajor)=X")?.price, inverse > 0 {
+            rate = 1.0 / inverse
+        }
+        
+        if let r = rate, r > 0 {
+            UserDefaults.standard.set(r, forKey: cacheKey) // Dernier taux valide connu
+        } else {
+            let cached = UserDefaults.standard.double(forKey: cacheKey)
+            rate = cached > 0 ? cached : nil
+        }
+        
+        guard let r = rate else { return nil }
+        return r * targetDivisor / baseDivisor
     }
 }
 
@@ -98,6 +201,16 @@ class PortfolioViewModel: ObservableObject {
     @Published var isUnlocked: Bool = false
     
     private let yahooService = YahooFinanceService()
+    
+    // Variation du jour : clôture précédente par ticker (rafraîchie à chaque refreshPrices)
+    private(set) var previousCloseByTicker: [String: Double] = [:]
+    private(set) var latestMarketTime: Date? = nil
+    
+    // Matrice de corrélation réelle (rendements journaliers sur 1 an)
+    @Published var correlationMatrix: [CorrelationItem] = []
+    @Published var isLoadingCorrelations: Bool = false
+    private var correlationTickersKey: String = ""
+    private var correlationLoadedAt: Date? = nil
     
     // ==========================================
     // INITIALISATION SWIFTDATA
@@ -372,33 +485,39 @@ class PortfolioViewModel: ObservableObject {
         var exchangeRatesCache: [String: Double] = [:]
         
         for ticker in allTickers {
-            if let data = await yahooService.fetchStockData(for: ticker) {
-                let stockCurrency = data.currency
-                var conversionRate = 1.0
-                
-                // Si la devise de l'action est différente de la devise globale de l'app, on convertit
-                if stockCurrency != targetCurrency {
-                    let cacheKey = "\(stockCurrency)-\(targetCurrency)"
-                    if let cachedRate = exchangeRatesCache[cacheKey] {
-                        conversionRate = cachedRate
-                    } else {
-                        conversionRate = await yahooService.fetchExchangeRate(from: stockCurrency, to: targetCurrency)
-                        exchangeRatesCache[cacheKey] = conversionRate
-                    }
-                }
-                
-                // Mise à jour des positions
-                for i in 0..<positions.count where positions[i].ticker == ticker {
-                    positions[i].currentPrice = data.price
-                    positions[i].currency = data.currency
-                    positions[i].usdToEurRate = conversionRate // On utilise cette variable comme convertisseur générique
-                }
-                
-                // Mise à jour de la watchlist (en supposant que WatchlistItem a les propriétés currentPrice et currency)
-                for i in 0..<watchlistItems.count where watchlistItems[i].ticker == ticker {
-                    watchlistItems[i].currentPrice = data.price
-                    watchlistItems[i].currency = data.currency
-                }
+            guard let data = await yahooService.fetchStockData(for: ticker) else { continue }
+            
+            // Taux devise de cotation -> devise préférée (gère GBp/GBX en pence). nil = taux indisponible.
+            let cacheKey = "\(data.currency)-\(targetCurrency)"
+            var conversionRate: Double? = exchangeRatesCache[cacheKey]
+            if conversionRate == nil {
+                conversionRate = await yahooService.fetchExchangeRate(from: data.currency, to: targetCurrency)
+                if let rate = conversionRate { exchangeRatesCache[cacheKey] = rate }
+            }
+            
+            // Clôture précédente pour la vraie variation du jour
+            if let previousClose = data.previousClose, previousClose > 0 {
+                previousCloseByTicker[ticker] = previousClose
+            } else {
+                previousCloseByTicker.removeValue(forKey: ticker)
+            }
+            if let marketTime = data.marketTime {
+                latestMarketTime = max(latestMarketTime ?? marketTime, marketTime)
+            }
+            
+            // Mise à jour des positions
+            for i in positions.indices where positions[i].ticker == ticker {
+                positions[i].currentPrice = data.price
+                positions[i].currency = data.currency
+                // usdToEurRate = convertisseur générique vers la devise préférée.
+                // Si le taux est indisponible, on garde le dernier taux valide au lieu de forcer 1.0.
+                if let rate = conversionRate { positions[i].usdToEurRate = rate }
+            }
+            
+            // Mise à jour de la watchlist
+            for i in watchlistItems.indices where watchlistItems[i].ticker == ticker {
+                watchlistItems[i].currentPrice = data.price
+                watchlistItems[i].currency = data.currency
             }
         }
         
@@ -421,7 +540,7 @@ class PortfolioViewModel: ObservableObject {
             
             // 1. Calcul du dividende annuel total BRUT en Devises globales
             // annualDividendNet stocke le brut local par action, on le convertit en brut total global
-            let rate = pos.usdToEurRate // Ce taux convertit la devise locale vers la devise globale de l'app
+            let rate = pos.conversionRate // Ce taux convertit la devise locale vers la devise globale de l'app
             let brutPerYearGlobal = pos.quantity * pos.annualDividendNet * rate
             
             // 2. Calcul du dividende annuel total NET en Devises Globales
@@ -445,6 +564,84 @@ class PortfolioViewModel: ObservableObject {
         self.stockYieldsData = positions.filter { $0.currentValueEUR > 0 }
             .map { StockYieldDataItem(ticker: $0.ticker, yield: $0.stockYieldEUR * 100.0) }
             .sorted { $0.ticker < $1.ticker }
+    }
+    
+    // ==========================================
+    // MARK: - MATRICE DE CORRÉLATION (données réelles)
+    // ==========================================
+    
+    /// Charge les clôtures journalières sur 1 an et calcule la corrélation de Pearson des rendements journaliers.
+    /// Résultat mis en cache (12 h) tant que la liste des tickers ne change pas.
+    func loadCorrelationsIfNeeded(force: Bool = false) async {
+        let tickers = Array(Set(positions.map { $0.ticker })).sorted()
+        let key = tickers.joined(separator: ",")
+        if !force, key == correlationTickersKey, let loadedAt = correlationLoadedAt,
+           Date().timeIntervalSince(loadedAt) < 12 * 3600 { return }
+        guard !isLoadingCorrelations else { return }
+        guard tickers.count >= 2 else {
+            correlationMatrix = tickers.map { CorrelationItem(t1: $0, t2: $0, correlation: 1.0) }
+            correlationTickersKey = key
+            correlationLoadedAt = Date()
+            return
+        }
+        
+        isLoadingCorrelations = true
+        let service = yahooService
+        var closesByTicker: [String: [String: Double]] = [:]
+        await withTaskGroup(of: (String, [String: Double]?).self) { group in
+            for ticker in tickers {
+                group.addTask { (ticker, await service.fetchDailyCloses(for: ticker, range: "1y")) }
+            }
+            for await (ticker, closes) in group {
+                if let closes { closesByTicker[ticker] = closes }
+            }
+        }
+        
+        var items: [CorrelationItem] = []
+        for t1 in tickers {
+            for t2 in tickers {
+                if t1 == t2 {
+                    items.append(CorrelationItem(t1: t1, t2: t2, correlation: 1.0))
+                } else if let c1 = closesByTicker[t1], let c2 = closesByTicker[t2],
+                          let corr = Self.pearsonCorrelationOfReturns(c1, c2) {
+                    items.append(CorrelationItem(t1: t1, t2: t2, correlation: corr))
+                }
+                // Pas assez d'historique commun : la case reste vide plutôt que d'inventer une valeur
+            }
+        }
+        
+        correlationMatrix = items
+        correlationTickersKey = key
+        correlationLoadedAt = Date()
+        isLoadingCorrelations = false
+    }
+    
+    /// Corrélation des rendements journaliers sur les jours de cotation communs (min. 20 rendements).
+    nonisolated static func pearsonCorrelationOfReturns(_ a: [String: Double], _ b: [String: Double]) -> Double? {
+        let commonDays = Set(a.keys).intersection(b.keys).sorted()
+        guard commonDays.count >= 21 else { return nil }
+        
+        var ra: [Double] = []
+        var rb: [Double] = []
+        for i in 1..<commonDays.count {
+            guard let a0 = a[commonDays[i - 1]], let a1 = a[commonDays[i]],
+                  let b0 = b[commonDays[i - 1]], let b1 = b[commonDays[i]],
+                  a0 > 0, b0 > 0 else { continue }
+            ra.append(a1 / a0 - 1)
+            rb.append(b1 / b0 - 1)
+        }
+        guard ra.count >= 20 else { return nil }
+        
+        let n = Double(ra.count)
+        let meanA = ra.reduce(0, +) / n
+        let meanB = rb.reduce(0, +) / n
+        var cov = 0.0, varA = 0.0, varB = 0.0
+        for i in ra.indices {
+            let da = ra[i] - meanA, db = rb[i] - meanB
+            cov += da * db; varA += da * da; varB += db * db
+        }
+        guard varA > 0, varB > 0 else { return nil }
+        return cov / (varA * varB).squareRoot()
     }
     
     // === PROPRIÉTÉS CALCULÉES ===
@@ -582,6 +779,8 @@ class PortfolioViewModel: ObservableObject {
         fundamentalCriteria.forEach { context.delete($0) }
         manualWealthAssets.forEach { context.delete($0) }
         manualWealthLiabilities.forEach { context.delete($0) }
+        // Thèses (les JournalEntry sont supprimées en cascade)
+        ((try? context.fetch(FetchDescriptor<InvestmentJournal>())) ?? []).forEach { context.delete($0) }
         
         // 2. Vider les tableaux locaux de l'interface
         positions.removeAll()
@@ -598,6 +797,12 @@ class PortfolioViewModel: ObservableObject {
         // 3. Remettre les compteurs à zéro
         availableCash = 0.0
         manuallyInvested = 0.0
+        correlationMatrix = []
+        correlationTickersKey = ""
+        previousCloseByTicker = [:]
+        
+        // Persiste les suppressions tout de suite (évite les conflits d'identifiants uniques lors d'une restauration)
+        try? context.save()
         
         // 4. Recréer les années vierges et rafraîchir
         setupDividendYears()
@@ -612,7 +817,26 @@ class PortfolioViewModel: ObservableObject {
     // MARK: - NOTIFICATIONS & ALERTES RÉACTIVES
     // ==========================================
 
-    private var notifiedAlerts: Set<String> = []
+    // Persisté dans UserDefaults pour ne pas renvoyer les mêmes alertes à chaque lancement
+    private static let notifiedAlertsKey = "notifiedAlerts"
+    private var notifiedAlerts: Set<String> = Set(UserDefaults.standard.stringArray(forKey: PortfolioViewModel.notifiedAlertsKey) ?? []) {
+        didSet { UserDefaults.standard.set(Array(notifiedAlerts), forKey: PortfolioViewModel.notifiedAlertsKey) }
+    }
+    
+    /// Variation réelle du jour (cours actuel vs clôture précédente), dans la devise préférée.
+    /// nil tant qu'aucune clôture précédente n'est connue (avant le premier refresh).
+    var dailyPortfolioChange: (value: Double, percent: Double)? {
+        var change = 0.0
+        var hasData = false
+        for pos in positions {
+            guard let previousClose = previousCloseByTicker[pos.ticker] else { continue }
+            change += pos.quantity * (pos.currentPrice - previousClose) * pos.conversionRate
+            hasData = true
+        }
+        guard hasData else { return nil }
+        let previousCapital = currentTotalCapital - change
+        return (change, previousCapital > 0 ? change / previousCapital : 0)
+    }
 
     func checkAlertsAndNotify() {
         let targetCurrency = preferredCurrency
@@ -621,8 +845,10 @@ class PortfolioViewModel: ObservableObject {
         // 1. Target Prices (Opportunités d'achat / Vente)
         // -----------------------------------------------------
         for pos in positions {
+            let alertId = "pos_target_\(pos.ticker)"
+            // Réarme l'alerte quand le cours repasse nettement au-dessus de la cible (+3 %)
+            if let target = pos.targetPrice, target > 0, pos.currentPrice > target * 1.03 { notifiedAlerts.remove(alertId) }
             if let target = pos.targetPrice, target > 0, pos.currentPrice <= target {
-                let alertId = "pos_target_\(pos.ticker)"
                 if !notifiedAlerts.contains(alertId) {
                     NotificationManager.shared.sendImmediateNotification(
                         title: "🎯 Target Reached: \(pos.ticker)",
@@ -635,8 +861,10 @@ class PortfolioViewModel: ObservableObject {
         }
         
         for item in watchlistItems {
+            let alertId = "watch_target_\(item.ticker)"
+            // Réarme l'alerte quand le cours repasse nettement au-dessus de la cible (+3 %)
+            if item.targetPrice > 0, item.currentPrice > item.targetPrice * 1.03 { notifiedAlerts.remove(alertId) }
             if item.targetPrice > 0, item.currentPrice <= item.targetPrice {
-                let alertId = "watch_target_\(item.ticker)"
                 if !notifiedAlerts.contains(alertId) {
                     NotificationManager.shared.sendImmediateNotification(
                         title: "📉 Buying Opportunity: \(item.ticker)",
@@ -651,24 +879,28 @@ class PortfolioViewModel: ObservableObject {
         // -----------------------------------------------------
         // 2. Alerte de Volatilité Journalière (> 2% ou < -2%)
         // -----------------------------------------------------
-        let totalDailyROIValue = positions.reduce(0) { $0 + $1.dailyROIValue }
-        let previousTotalValue = currentTotalCapital - totalDailyROIValue
-        let dailyROIPercent = previousTotalValue > 0 ? (totalDailyROIValue / previousTotalValue) : 0
-        
-        if abs(dailyROIPercent) >= 0.02 {
-            let todayString = DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .none)
-            let volAlertId = "volatility_\(todayString)"
+        // Variation réelle du jour : cours actuel vs clôture précédente (Yahoo previousClose)
+        if let daily = dailyPortfolioChange, abs(daily.percent) >= 0.02 {
+            // Clé = date de la séance (heure de New York), pour ne pas re-notifier le week-end la séance du vendredi
+            let sessionFormatter = DateFormatter()
+            sessionFormatter.locale = Locale(identifier: "en_US_POSIX")
+            sessionFormatter.timeZone = TimeZone(identifier: "America/New_York")
+            sessionFormatter.dateFormat = "yyyy-MM-dd"
+            let sessionString = sessionFormatter.string(from: latestMarketTime ?? Date())
+            let volAlertId = "volatility_\(sessionString)"
             
             if !notifiedAlerts.contains(volAlertId) {
-                let isUp = dailyROIPercent > 0
+                let isUp = daily.percent > 0
                 let sign = isUp ? "+" : ""
                 let emoji = isUp ? "🚀" : "🎢"
                 
                 NotificationManager.shared.sendImmediateNotification(
                     title: "\(emoji) High Volatility Detected",
                     subtitle: "Daily Market Action",
-                    body: "Your portfolio moved by \(sign)\(dailyROIPercent.formatted(.percent.precision(.fractionLength(2)))) (\(sign)\(totalDailyROIValue.formatted(.currency(code: targetCurrency)))) today."
+                    body: "Your portfolio moved by \(sign)\(daily.percent.formatted(.percent.precision(.fractionLength(2)))) (\(sign)\(daily.value.formatted(.currency(code: targetCurrency)))) today."
                 )
+                // On ne garde que l'alerte de volatilité de la séance courante
+                notifiedAlerts = notifiedAlerts.filter { !$0.hasPrefix("volatility_") }
                 notifiedAlerts.insert(volAlertId)
             }
         }
@@ -940,12 +1172,14 @@ class PortfolioViewModel: ObservableObject {
         var netTotal = 0.0
         var payingTickers: [String] = []
         
+        // annualDividendNet / totalDividendEUR stockent le BRUT (même convention que updateDividendsViewData)
+        let taxMultiplier = max(0.0, 1.0 - (dividendTaxRate / 100.0))
+        
         for pos in positions where pos.dividendMonths.contains(workingMonthIndex) {
             let payments = max(1.0, Double(pos.dividendMonths.count))
-            let taxMultiplier = 1.0 - (dividendTaxRate / 100.0)
             
-            let netPayment = pos.totalDividendEUR / payments
-            let grossPayment = taxMultiplier > 0 ? (netPayment / taxMultiplier) : netPayment
+            let grossPayment = pos.totalDividendEUR / payments
+            let netPayment = grossPayment * taxMultiplier
             
             grossTotal += grossPayment
             netTotal += netPayment
@@ -957,7 +1191,7 @@ class PortfolioViewModel: ObservableObject {
         // Formater proprement les tickers (limite à 5 pour que ça reste lisible dans une notif)
         let displayTickers = payingTickers.prefix(5).joined(separator: ", ") + (payingTickers.count > 5 ? " and others" : "")
         
-        let body = "Expected: \(grossTotal.formatted(.currency(code: targetCurrency))) Gross (\(netTotal.formatted(.currency(code: targetCurrency))) Net) from \(displayTickers)."
+        let body = "Expected: \(netTotal.formatted(.currency(code: targetCurrency))) Net (\(grossTotal.formatted(.currency(code: targetCurrency))) Gross) from \(displayTickers)."
         
         NotificationManager.shared.scheduleMonthlyNotification(
             day: 1, hour: 9, minute: 0,
@@ -1012,6 +1246,12 @@ class PortfolioViewModel: ObservableObject {
 
 
 extension PortfolioViewModel {
+    // Clés UserDefaults / @AppStorage incluses dans la sauvegarde JSON
+    static let backupStringKeys = ["appTheme", "geminiApiKey", "wl_urlGuruFocus", "wl_urlTipRanks", "wl_urlValuation"]
+    static let backupBoolKeys = ["privacyMode", "forcePrivacyOnStartup", "requireAuthOnStartup", "proj_enableMonthlyContrib", "proj_enableDRIP", "proj_enableInflation"]
+    static let backupDoubleKeys = ["valuation_marginOfSafety", "watchlist_marginOfSafety", "proj_timeHorizonYears", "proj_monthlyContribAmount", "proj_inflationRate"]
+    static let dividendTrackerPrefix = "divTracker_"
+    
     // MARK: - FULL APP BACKUP (EXPORT)
     func generateFullBackup() -> Data? {
         var backup = LegacyPortfolioSaveData()
@@ -1038,7 +1278,7 @@ extension PortfolioViewModel {
         
         // 2. Arrays & Data
         backup.positions = positions.map { pos in
-            LegacyPosition(id: pos.id, ticker: pos.ticker, quantity: pos.quantity, averageCost: pos.averageCost, currentPrice: pos.currentPrice, currency: pos.currency, usdToEurRate: pos.usdToEurRate, annualDividendNet: pos.annualDividendNet, country: pos.country, sector: pos.sector, marketCap: pos.marketCap, dividendMonths: pos.dividendMonths, purchaseDate: pos.purchaseDate, dividendGrowth5Y: pos.dividendGrowth5Y, revenueExposures: pos.revenueExposures, fundamentalValues: pos.fundamentalValues, targetPrice: pos.targetPrice, guruFocusPrice: pos.guruFocusPrice, tipRanksPrice: pos.tipRanksPrice, currentPE: pos.currentPE, forwardPE: pos.forwardPE, historicalPE10Y: pos.historicalPE10Y, peg: pos.peg, pFcf: pos.pFcf)
+            LegacyPosition(id: pos.id, ticker: pos.ticker, quantity: pos.quantity, averageCost: pos.averageCost, currentPrice: pos.currentPrice, currency: pos.currency, usdToEurRate: pos.usdToEurRate, annualDividendNet: pos.annualDividendNet, country: pos.country, sector: pos.sector, marketCap: pos.marketCap, dividendMonths: pos.dividendMonths, purchaseDate: pos.purchaseDate, dividendGrowth5Y: pos.dividendGrowth5Y, revenueExposures: pos.revenueExposures, fundamentalValues: pos.fundamentalValues, fundamentalHistory: pos.fundamentalHistory, targetPrice: pos.targetPrice, guruFocusPrice: pos.guruFocusPrice, tipRanksPrice: pos.tipRanksPrice, currentPE: pos.currentPE, forwardPE: pos.forwardPE, historicalPE10Y: pos.historicalPE10Y, peg: pos.peg, pFcf: pos.pFcf, companyName: pos.companyName, logoData: pos.logoData, logoScale: pos.logoScale, investorRelationsURL: pos.investorRelationsURL)
         }
         backup.transactions = transactions.map { LegacyTransaction(id: $0.id, date: $0.date, type: $0.type, ticker: $0.ticker, quantity: $0.quantity, amountEUR: $0.amountEUR, note: $0.note, customFields: $0.customFields) }
         backup.dividendYears = dividendYears.map { LegacyDividendYear(id: $0.id, year: $0.year, jan: $0.jan, feb: $0.feb, mar: $0.mar, apr: $0.apr, may: $0.may, jun: $0.jun, jul: $0.jul, aug: $0.aug, sep: $0.sep, oct: $0.oct, nov: $0.nov, dec: $0.dec) }
@@ -1047,8 +1287,8 @@ extension PortfolioViewModel {
         backup.watchlistItems = watchlistItems.map {
                     LegacyWatchlistItem(id: $0.id, ticker: $0.ticker, currentPrice: $0.currentPrice, targetPrice: $0.targetPrice, currentPE: $0.currentPE, forwardPE: $0.forwardPE, historicalPE10Y: $0.historicalPE10Y, guruFocusPrice: $0.guruFocusPrice, tipRanksPrice: $0.tipRanksPrice, peg: $0.peg, currency: $0.currency, note: $0.note, fundamentalValues: $0.fundamentalValues)
                 }
-        backup.calendarEvents = calendarEvents.map { LegacyCalendarEvent(id: $0.id, date: $0.date, type: $0.type, ticker: $0.ticker, note: $0.note) }
-        backup.fundamentalCriteria = fundamentalCriteria.map { LegacyFundamentalCriterion(id: $0.id, name: $0.name, section: $0.section, weight: $0.weight, type: $0.type, isHigherBetter: $0.isHigherBetter, premiumThreshold: $0.premiumThreshold, standardThreshold: $0.standardThreshold) }
+        backup.calendarEvents = calendarEvents.map { LegacyCalendarEvent(id: $0.id, date: $0.date, type: $0.type, ticker: $0.ticker, note: $0.note, hasTime: $0.hasTime, urlLink: $0.urlLink, estRevenue: $0.estRevenue, actRevenue: $0.actRevenue, estEPS: $0.estEPS, actEPS: $0.actEPS) }
+        backup.fundamentalCriteria = fundamentalCriteria.map { LegacyFundamentalCriterion(id: $0.id, name: $0.name, section: $0.section, weight: $0.weight, type: $0.type, isHigherBetter: $0.isHigherBetter, premiumThreshold: $0.premiumThreshold, standardThreshold: $0.standardThreshold, referenceLink: $0.referenceLink, order: $0.order) }
         backup.manualWealthAssets = manualWealthAssets.map { LegacyWealthAsset(id: $0.id, name: $0.name, invested: $0.invested, current: $0.current, isAutoFilled: $0.isAutoFilled) }
         backup.manualWealthLiabilities = manualWealthLiabilities.map { LegacyWealthLiability(id: $0.id, name: $0.name, amount: $0.amount, initialAmount: $0.initialAmount) }
         
@@ -1061,19 +1301,55 @@ extension PortfolioViewModel {
         let ud = UserDefaults.standard
         
         // Chaînes de caractères
-        for key in ["appTheme", "geminiApiKey", "wl_urlGuruFocus", "wl_urlTipRanks", "wl_urlValuation"] {
+        for key in Self.backupStringKeys {
             if let str = ud.string(forKey: key) { prefs[key] = str }
         }
         // Booléens
-        for key in ["forcePrivacyOnStartup", "requireAuthOnStartup", "proj_enableMonthlyContrib", "proj_enableDRIP", "proj_enableInflation"] {
+        for key in Self.backupBoolKeys {
             prefs[key] = String(ud.bool(forKey: key))
         }
         // Doubles
-        for key in ["valuation_marginOfSafety", "watchlist_marginOfSafety", "proj_timeHorizonYears", "proj_monthlyContribAmount", "proj_inflationRate"] {
+        for key in Self.backupDoubleKeys where ud.object(forKey: key) != nil {
             prefs[key] = String(ud.double(forKey: key))
         }
         
         backup.userPreferences = prefs
+        backup.backupVersion = 2
+        
+        // 5. Thèses d'investissement (InvestmentJournal + JournalEntry)
+        let journals = (try? modelContext?.fetch(FetchDescriptor<InvestmentJournal>())) ?? []
+        backup.investmentJournals = journals.map { j in
+            LegacyInvestmentJournal(
+                ticker: j.ticker,
+                valueProposition: j.valueProposition, targetMarket: j.targetMarket, customers: j.customers, customerConcentration: j.customerConcentration,
+                leadership: j.leadership, ownership: j.ownership, revenueSegmentation: j.revenueSegmentation, competitors: j.competitors,
+                competitivePosition: j.competitivePosition, sectorDynamics: j.sectorDynamics,
+                postMortem: j.postMortem, thesisStatusRaw: j.thesisStatusRaw,
+                hasNetworkEffect: j.hasNetworkEffect, hasSwitchingCosts: j.hasSwitchingCosts, hasIntangibles: j.hasIntangibles, hasCostAdvantage: j.hasCostAdvantage, hasEfficientScale: j.hasEfficientScale,
+                networkEffectNotes: j.networkEffectNotes, switchingCostsNotes: j.switchingCostsNotes, intangiblesNotes: j.intangiblesNotes, costAdvantageNotes: j.costAdvantageNotes, efficientScaleNotes: j.efficientScaleNotes,
+                bearCaseThreats: j.bearCaseThreats, exitStrategyRules: j.exitStrategyRules,
+                bearCaseNotes: j.bearCaseNotes, exitStrategyNotes: j.exitStrategyNotes,
+                logEntries: j.logEntries.map { LegacyJournalEntry(id: $0.id, date: $0.date, tag: $0.tag, content: $0.content, sentimentRaw: $0.sentimentRaw) }
+            )
+        }
+        
+        // 6. Historique du Copilot IA (fichiers JSON par onglet)
+        var chats: [String: [ChatMessage]] = [:]
+        for tab in AppTab.allCases {
+            if let messages = ChatHistoryManager.shared.load(for: tab.rawValue), !messages.isEmpty {
+                chats[tab.rawValue] = messages
+            }
+        }
+        backup.aiChatHistories = chats
+        
+        // 7. Suivi mensuel des dividendes reçus (UserDefaults "divTracker_*")
+        var tracker: [String: [String: Double]] = [:]
+        for (key, value) in ud.dictionaryRepresentation() where key.hasPrefix(Self.dividendTrackerPrefix) {
+            if let data = value as? Data, let dict = try? JSONDecoder().decode([String: Double].self, from: data) {
+                tracker[key] = dict
+            }
+        }
+        backup.dividendTrackerData = tracker
         
         let encoder = JSONEncoder()
         encoder.outputFormatting = .prettyPrinted // Rend le fichier lisible par un humain
@@ -1116,11 +1392,11 @@ extension PortfolioViewModel {
         if let prefs = backup.userPreferences {
             let ud = UserDefaults.standard
             for (key, val) in prefs {
-                if ["appTheme", "geminiApiKey", "wl_urlGuruFocus", "wl_urlTipRanks", "wl_urlValuation"].contains(key) {
+                if Self.backupStringKeys.contains(key) {
                     ud.set(val, forKey: key)
-                } else if ["forcePrivacyOnStartup", "requireAuthOnStartup", "proj_enableMonthlyContrib", "proj_enableDRIP", "proj_enableInflation"].contains(key) {
+                } else if Self.backupBoolKeys.contains(key) {
                     ud.set(val == "true", forKey: key)
-                } else {
+                } else if Self.backupDoubleKeys.contains(key) {
                     if let doubleVal = Double(val) { ud.set(doubleVal, forKey: key) }
                 }
             }
@@ -1131,6 +1407,8 @@ extension PortfolioViewModel {
             for lp in legPos {
                 let pos = Position(id: lp.id, ticker: lp.ticker, quantity: lp.quantity, averageCost: lp.averageCost, currentPrice: lp.currentPrice, currency: lp.currency, usdToEurRate: lp.usdToEurRate, annualDividendNet: lp.annualDividendNet, country: lp.country, sector: lp.sector, marketCap: lp.marketCap, dividendMonths: lp.dividendMonths, purchaseDate: lp.purchaseDate, dividendGrowth5Y: lp.dividendGrowth5Y, revenueExposures: lp.revenueExposures, fundamentalValues: lp.fundamentalValues)
                 pos.targetPrice = lp.targetPrice; pos.guruFocusPrice = lp.guruFocusPrice; pos.tipRanksPrice = lp.tipRanksPrice; pos.currentPE = lp.currentPE; pos.forwardPE = lp.forwardPE; pos.historicalPE10Y = lp.historicalPE10Y; pos.peg = lp.peg; pos.pFcf = lp.pFcf
+                pos.fundamentalHistory = lp.fundamentalHistory ?? []
+                pos.companyName = lp.companyName ?? ""; pos.logoData = lp.logoData; pos.logoScale = lp.logoScale ?? 1.0; pos.investorRelationsURL = lp.investorRelationsURL
                 context.insert(pos); self.positions.append(pos)
             }
         }
@@ -1176,12 +1454,14 @@ extension PortfolioViewModel {
         if let legCal = backup.calendarEvents {
             for lc in legCal {
                 let cal = CalendarEvent(id: lc.id, date: lc.date, type: lc.type, ticker: lc.ticker, note: lc.note)
+                cal.hasTime = lc.hasTime ?? false; cal.urlLink = lc.urlLink ?? ""
+                cal.estRevenue = lc.estRevenue; cal.actRevenue = lc.actRevenue; cal.estEPS = lc.estEPS; cal.actEPS = lc.actEPS
                 context.insert(cal); self.calendarEvents.append(cal)
             }
         }
         if let legFund = backup.fundamentalCriteria {
             for lf in legFund {
-                let crit = FundamentalCriterion(id: lf.id, name: lf.name, section: lf.section, weight: lf.weight, type: lf.type, isHigherBetter: lf.isHigherBetter, premiumThreshold: lf.premiumThreshold, standardThreshold: lf.standardThreshold)
+                let crit = FundamentalCriterion(id: lf.id, name: lf.name, section: lf.section, weight: lf.weight, type: lf.type, isHigherBetter: lf.isHigherBetter, premiumThreshold: lf.premiumThreshold, standardThreshold: lf.standardThreshold, referenceLink: lf.referenceLink ?? "", order: lf.order ?? 0)
                 context.insert(crit); self.fundamentalCriteria.append(crit)
             }
         }
@@ -1197,6 +1477,48 @@ extension PortfolioViewModel {
                 context.insert(wl); self.manualWealthLiabilities.append(wl)
             }
         }
+        
+        // Thèses d'investissement
+        if let legJournals = backup.investmentJournals {
+            for lj in legJournals {
+                let j = InvestmentJournal(ticker: lj.ticker)
+                j.valueProposition = lj.valueProposition ?? ""; j.targetMarket = lj.targetMarket ?? ""; j.customers = lj.customers ?? ""
+                j.customerConcentration = lj.customerConcentration ?? ""; j.leadership = lj.leadership ?? ""; j.ownership = lj.ownership ?? ""
+                j.revenueSegmentation = lj.revenueSegmentation ?? ""; j.competitors = lj.competitors ?? ""
+                j.competitivePosition = lj.competitivePosition ?? ""; j.sectorDynamics = lj.sectorDynamics ?? ""
+                j.postMortem = lj.postMortem ?? ""; j.thesisStatusRaw = lj.thesisStatusRaw ?? ThesisStatus.none.rawValue
+                j.hasNetworkEffect = lj.hasNetworkEffect ?? false; j.hasSwitchingCosts = lj.hasSwitchingCosts ?? false
+                j.hasIntangibles = lj.hasIntangibles ?? false; j.hasCostAdvantage = lj.hasCostAdvantage ?? false; j.hasEfficientScale = lj.hasEfficientScale ?? false
+                j.networkEffectNotes = lj.networkEffectNotes ?? ""; j.switchingCostsNotes = lj.switchingCostsNotes ?? ""
+                j.intangiblesNotes = lj.intangiblesNotes ?? ""; j.costAdvantageNotes = lj.costAdvantageNotes ?? ""; j.efficientScaleNotes = lj.efficientScaleNotes ?? ""
+                j.bearCaseThreats = lj.bearCaseThreats ?? []; j.exitStrategyRules = lj.exitStrategyRules ?? []
+                j.bearCaseNotes = lj.bearCaseNotes ?? [:]; j.exitStrategyNotes = lj.exitStrategyNotes ?? [:]
+                context.insert(j)
+                for le in lj.logEntries ?? [] {
+                    let entry = JournalEntry(date: le.date, tag: le.tag, content: le.content)
+                    entry.id = le.id
+                    entry.sentimentRaw = le.sentimentRaw ?? EventSentiment.none.rawValue
+                    context.insert(entry)
+                    j.logEntries.append(entry)
+                }
+            }
+        }
+        
+        // Historique du Copilot IA
+        if let chats = backup.aiChatHistories {
+            for (tab, messages) in chats where !messages.isEmpty {
+                ChatHistoryManager.shared.save(messages, for: tab)
+            }
+        }
+        
+        // Suivi mensuel des dividendes reçus
+        if let tracker = backup.dividendTrackerData {
+            for (key, dict) in tracker where key.hasPrefix(Self.dividendTrackerPrefix) {
+                if let data = try? JSONEncoder().encode(dict) { UserDefaults.standard.set(data, forKey: key) }
+            }
+        }
+        
+        try? context.save()
         
         // 5. Rafraîchissement final de l'interface
         self.positions.sort(using: self.sortOrder)

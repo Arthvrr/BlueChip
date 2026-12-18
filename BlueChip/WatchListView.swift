@@ -175,6 +175,7 @@ struct WatchListView: View {
         .sheet(item: $editingItem) { item in
             AddEditWatchListItemView(viewModel: viewModel, item: item)
         }
+        .chartZoomRoute(tab: .watchlist, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in
             WatchListFullScreenChartView(
                 zoomType: type,

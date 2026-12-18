@@ -429,6 +429,10 @@ struct GlobalSearchView: View {
         if let currentID = selectedResultID, let result = searchResults.first(where: { $0.id == currentID }) {
             selectedTab = result.tab
             dismiss()
+            // Si c'est un graphique : on l'ouvre directement en mode zoom dans sa page
+            if result.subtitle.hasPrefix("Chart") {
+                ChartZoomRouter.shared.requestZoom(tab: result.tab, title: result.title)
+            }
         }
     }
     

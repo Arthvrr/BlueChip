@@ -345,10 +345,7 @@ struct MenuBarDashboardView: View {
     }
     
     private func openMainApp() {
-        dismiss()
-        NSApp.activate(ignoringOtherApps: true)
-        if NSApp.windows.isEmpty {
-            NSApp.sendAction(Selector(("showWindow:")), to: nil, from: nil)
-        }
+        // Le panneau est géré par MenuBarController : il se ferme et ré-affiche la fenêtre principale
+        NotificationCenter.default.post(name: MenuBarController.openMainAppNotification, object: nil)
     }
 }

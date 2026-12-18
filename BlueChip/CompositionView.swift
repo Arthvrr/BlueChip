@@ -4,7 +4,7 @@ import PhotosUI
 import SwiftData
 import Combine
 
-enum ChartZoomType: Identifiable {
+enum ChartZoomType: String, Identifiable {
     case positions, countries, sectors, marketCaps, priceCompare, roiCombo, scatter, capitalStatus, heatmap, dailyRoi, currencies, correlation
     var id: Int { self.hashValue }
 }
@@ -566,30 +566,10 @@ struct CorrelationMatrixChart: View {
     
     @State private var hoveredItem: CorrelationItem? = nil
     
-    var correlationData: [CorrelationItem] {
-        var data: [CorrelationItem] = []
-        let positions = viewModel.positions.sorted { $0.ticker < $1.ticker }
-        for p1 in positions {
-            for p2 in positions {
-                var corr: Double = 0.0
-                if p1.ticker == p2.ticker {
-                    corr = 1.0
-                } else {
-                    if p1.sector == p2.sector && !p1.sector.isEmpty { corr += 0.5 }
-                    if p1.country == p2.country && !p1.country.isEmpty { corr += 0.2 }
-                    
-                    let hash1 = UInt(bitPattern: p1.ticker.hashValue)
-                    let hash2 = UInt(bitPattern: p2.ticker.hashValue)
-                    let hashMod = Double((hash1 ^ hash2) % 100) / 100.0
-                    
-                    corr += (hashMod * 0.3 - 0.15)
-                    corr = min(max(corr, -0.5), 0.95)
-                }
-                data.append(CorrelationItem(t1: p1.ticker, t2: p2.ticker, correlation: corr))
-            }
-        }
-        return data
-    }
+    // Corrélation réelle des rendements journaliers sur 1 an (calculée et mise en cache par le ViewModel)
+    var correlationData: [CorrelationItem] { viewModel.correlationMatrix }
+    
+    private var tickersKey: String { Array(Set(viewModel.positions.map { $0.ticker })).sorted().joined(separator: ",") }
     
     func color(for value: Double) -> Color {
         if value >= 0 {
@@ -602,13 +582,21 @@ struct CorrelationMatrixChart: View {
     var body: some View {
         VStack {
             HStack {
-                if !isExpanded { Text("Estimated Asset Correlation").font(.headline).foregroundColor(.secondary) }
+                if !isExpanded { Text("Asset Correlation (1Y Daily Returns)").font(.headline).foregroundColor(.secondary) }
                 Spacer()
                 if !isExpanded { Button(action: { expandedChart = .correlation }) { Image(systemName: "plus.magnifyingglass").foregroundColor(.secondary) }.buttonStyle(.plain) }
             }.padding(.bottom, 8)
             
             if viewModel.positions.isEmpty {
                 Spacer(); Text("No data").foregroundColor(.secondary); Spacer()
+            } else if correlationData.isEmpty {
+                Spacer()
+                if viewModel.isLoadingCorrelations {
+                    ProgressView("Loading 1Y price history...").controlSize(.small)
+                } else {
+                    Text("Not enough price history").foregroundColor(.secondary)
+                }
+                Spacer()
             } else {
                 Chart(correlationData) { item in
                     RectangleMark(
@@ -629,7 +617,9 @@ struct CorrelationMatrixChart: View {
                 .chartYAxis { AxisMarks { value in AxisValueLabel(centered: true) } }
             }
             HStack { Text("Dark green = High correlation | Red = Inverse correlation").font(.caption2).foregroundColor(.secondary); Spacer(); BlueChipWatermark() }.padding(.top, 4)
-        }.padding().frame(minHeight: 360, maxHeight: isExpanded ? .infinity : 360).background(Color(NSColor.controlBackgroundColor)).cornerRadius(12).shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+        }
+        .task(id: tickersKey) { await viewModel.loadCorrelationsIfNeeded() }
+        .padding().frame(minHeight: 360, maxHeight: isExpanded ? .infinity : 360).background(Color(NSColor.controlBackgroundColor)).cornerRadius(12).shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
     }
 }
 
@@ -690,7 +680,7 @@ struct FullScreenChartView: View {
         case .heatmap: return "Performance Heatmap"
         case .dailyRoi: return "Daily P/L by Holding Period"
         case .currencies: return "Currency Exposure"
-        case .correlation: return "Estimated Asset Correlation"
+        case .correlation: return "Asset Correlation (1Y Daily Returns)"
         }
     }
 }
@@ -882,6 +872,7 @@ struct CompositionTabView: View {
         .sheet(isPresented: $showAddPositionSheet) { EditPositionView(viewModel: viewModel, position: nil) }
         .sheet(item: $positionToEdit) { position in EditPositionView(viewModel: viewModel, position: position) }
         
+        .chartZoomRoute(tab: .composition, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in FullScreenChartView(zoomType: type, viewModel: viewModel, privacyMode: $privacyMode) }
     }
     func getColor(for value: Double) -> Color { value >= 0 ? .green : .red }
@@ -912,6 +903,7 @@ struct EditPositionView: View {
     
     @State private var ticker: String = ""
     @State private var companyName: String = ""
+    @State private var investorRelationsURL: String = ""
     @State private var country: String = ""
     @State private var sector: String = ""
     @State private var marketCap: String = ""
@@ -934,6 +926,10 @@ struct EditPositionView: View {
     // NOUVEAU : Variables pour l'auto-complétion
     @State private var suggestedTickers: [YahooQuote] = []
     @State private var searchTask: Task<Void, Never>? = nil
+    // Suggestions Yahoo uniquement si le ticker était vide à l'ouverture (ajout d'une nouvelle position)
+    @State private var tickerSearchEnabled: Bool = true
+    // Évite de relancer la recherche quand on choisit une suggestion
+    @State private var ignoreNextTickerChange: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1007,6 +1003,8 @@ struct EditPositionView: View {
                                                 if ticker != upper { ticker = upper } // Évite la boucle
                                                 
                                                 searchTask?.cancel()
+                                                if ignoreNextTickerChange { ignoreNextTickerChange = false; return }
+                                                guard tickerSearchEnabled else { return }
                                                 if upper.trimmingCharacters(in: .whitespaces).isEmpty {
                                                     suggestedTickers = []
                                                     return
@@ -1025,6 +1023,7 @@ struct EditPositionView: View {
                                                 ForEach(suggestedTickers, id: \.symbol) { quote in
                                                     Button(action: {
                                                         searchTask?.cancel()
+                                                        if ticker != quote.symbol { ignoreNextTickerChange = true }
                                                         ticker = quote.symbol
                                                         companyName = quote.shortname ?? ""
                                                         suggestedTickers = []
@@ -1069,6 +1068,8 @@ struct EditPositionView: View {
                                         TextField("Mega, Large...", text: $marketCap).textFieldStyle(.roundedBorder)
                                     }
                                 }
+                                
+                                investorRelationsField
                             }
                         }.padding(.vertical, 4)
                     }
@@ -1192,8 +1193,11 @@ struct EditPositionView: View {
     
     func populate() {
         guard let pos = position else { return }
+        // Position existante avec un ticker : pas de suggestions Yahoo à l'ouverture
+        if !pos.ticker.isEmpty { tickerSearchEnabled = false }
         ticker = pos.ticker
         companyName = pos.companyName
+        investorRelationsURL = pos.investorRelationsURL ?? ""
         logoData = pos.logoData
         logoScale = pos.logoScale
         country = pos.country
@@ -1207,6 +1211,32 @@ struct EditPositionView: View {
         selectedMonths = Set(pos.dividendMonths)
     }
     
+    // MARK: - Investor Relations
+    
+    /// URL nettoyée (ajoute https:// si absent), nil si vide
+    private var normalizedIRURL: String? {
+        let trimmed = investorRelationsURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return trimmed.lowercased().hasPrefix("http") ? trimmed : "https://\(trimmed)"
+    }
+    
+    @ViewBuilder
+    private var investorRelationsField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Investor Relations Page").font(.caption).foregroundColor(.secondary)
+            HStack {
+                Image(systemName: "link").foregroundColor(.secondary)
+                TextField("e.g., investor.apple.com", text: $investorRelationsURL).textFieldStyle(.roundedBorder)
+                if let link = normalizedIRURL, let url = URL(string: link) {
+                    Link(destination: url) {
+                        Image(systemName: "arrow.up.right.square")
+                    }
+                    .help("Open investor relations page")
+                }
+            }
+        }
+    }
+    
     func save() {
         let safeQty = quantity ?? 0.0
         let safeAvg = averageCost ?? 0.0
@@ -1217,6 +1247,7 @@ struct EditPositionView: View {
         if isEditing, let pos = position {
             pos.ticker = cleanTicker
             pos.companyName = companyName
+            pos.investorRelationsURL = normalizedIRURL
             pos.logoData = logoData
             pos.logoScale = logoScale
             pos.country = country
@@ -1243,6 +1274,7 @@ struct EditPositionView: View {
                 existingPos.quantity = totalQty
                 
                 if !companyName.isEmpty { existingPos.companyName = companyName }
+                if let ir = normalizedIRURL { existingPos.investorRelationsURL = ir }
                 if logoData != nil {
                     existingPos.logoData = logoData
                     existingPos.logoScale = logoScale
@@ -1271,6 +1303,7 @@ struct EditPositionView: View {
                     dividendGrowth5Y: safeGrow
                 )
                 newPos.companyName = companyName
+                newPos.investorRelationsURL = normalizedIRURL
                 newPos.logoData = logoData
                 newPos.logoScale = logoScale
                 
@@ -1284,16 +1317,13 @@ struct EditPositionView: View {
                     if let data = await service.fetchStockData(for: cleanTicker) {
                         let stockCurrency = data.currency
                         let targetCurrency = await MainActor.run { viewModel.preferredCurrency }
-                        var conversionRate = 1.0
-                        
-                        if stockCurrency != targetCurrency {
-                            conversionRate = await service.fetchExchangeRate(from: stockCurrency, to: targetCurrency)
-                        }
+                        // nil si le taux est indisponible : il sera recalculé au prochain refresh
+                        let conversionRate = await service.fetchExchangeRate(from: stockCurrency, to: targetCurrency)
                         
                         await MainActor.run {
                             newPos.currentPrice = data.price
                             newPos.currency = stockCurrency
-                            newPos.usdToEurRate = conversionRate
+                            if let rate = conversionRate { newPos.usdToEurRate = rate }
                             viewModel.updateDividendsViewData()
                             viewModel.objectWillChange.send()
                         }

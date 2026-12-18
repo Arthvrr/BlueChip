@@ -85,7 +85,7 @@ struct SimulationView: View {
     
     var simulatedTotalDividends: Double {
         var total: Double = 0
-        for pos in simulatedPositions { total += (pos.quantity * pos.annualDividendNet * (pos.currency == "USD" ? pos.usdToEurRate : 1.0)) }
+        for pos in simulatedPositions { total += (pos.quantity * pos.annualDividendNet * pos.conversionRate) }
         return total
     }
     
@@ -107,7 +107,7 @@ struct SimulationView: View {
     var simulatedDividendsByPosition: [ChartDataItem] {
         var items: [ChartDataItem] = []
         for pos in simulatedPositions {
-            let div = pos.quantity * pos.annualDividendNet * (pos.currency == "USD" ? pos.usdToEurRate : 1.0)
+            let div = pos.quantity * pos.annualDividendNet * pos.conversionRate
             if div > 0 { items.append(ChartDataItem(name: pos.ticker, value: div)) }
         }
         return items.sorted { $0.value > $1.value }
@@ -115,12 +115,13 @@ struct SimulationView: View {
     
     var cashAllocationData: [ChartDataItem] {
         var items: [ChartDataItem] = []
-        let realDict = Dictionary(uniqueKeysWithValues: viewModel.positions.map { ($0.ticker, $0) })
+        // uniquingKeysWith : évite le crash si un ticker apparaît plusieurs fois
+        let realDict = Dictionary(viewModel.positions.map { ($0.ticker, $0) }, uniquingKeysWith: { first, _ in first })
         for simPos in simulatedPositions {
             let realQty = realDict[simPos.ticker]?.quantity ?? 0
             let addedQty = simPos.quantity - realQty
             if addedQty > 0 {
-                let rate = simPos.currency == "USD" ? simPos.usdToEurRate : 1.0
+                let rate = simPos.conversionRate
                 let spent = addedQty * simPos.averageCost * rate
                 items.append(ChartDataItem(name: "\(simPos.ticker) (Invested)", value: spent))
             }
@@ -154,8 +155,9 @@ struct SimulationView: View {
             ))
         }
         
-        let realDict = Dictionary(uniqueKeysWithValues: viewModel.positions.map { ($0.ticker, $0) })
-        let simDict = Dictionary(uniqueKeysWithValues: simulatedPositions.map { ($0.ticker, $0) })
+        // uniquingKeysWith : évite le crash si un ticker apparaît plusieurs fois
+        let realDict = Dictionary(viewModel.positions.map { ($0.ticker, $0) }, uniquingKeysWith: { first, _ in first })
+        let simDict = Dictionary(simulatedPositions.map { ($0.ticker, $0) }, uniquingKeysWith: { first, _ in first })
         
         // 2. Achats et Ventes d'actions
         for (ticker, simPos) in simDict {
@@ -266,7 +268,7 @@ struct SimulationView: View {
                                 onEdit: { editingSimulatedPosition = $0 },
                                 onDelete: { id in
                                     if let pos = simulatedPositions.first(where: { $0.id == id }) {
-                                        let valEUR = pos.quantity * pos.currentPrice * (pos.currency == "USD" ? pos.usdToEurRate : 1.0)
+                                        let valEUR = pos.quantity * pos.currentPrice * pos.conversionRate
                                         simulatedCash += valEUR
                                         tradeCashImpacts[pos.ticker, default: 0] += valEUR
                                     }
@@ -317,6 +319,7 @@ struct SimulationView: View {
             .padding()
         }
         .onAppear { resetSimulation() }
+        .chartZoomRoute(tab: .simulation, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in
             SimulationFullScreenChartView(
                 zoomType: type,
@@ -848,7 +851,7 @@ struct SimulatedAddEditSheet: View {
     var safeCountryTax: Double { countryTax ?? 0.0 }
     
     var baseValueOriginal: Double { safeTradedShares * safePrice }
-    var baseValueEUR: Double { baseValueOriginal * (currency == "USD" ? usdToEurRate : 1.0) }
+    var baseValueEUR: Double { baseValueOriginal * (usdToEurRate > 0 ? usdToEurRate : 1.0) }
     
     var calcBrokerTaxEUR: Double { brokerTaxIsPercent ? baseValueEUR * (safeBrokerTax / 100.0) : safeBrokerTax }
     var calcCountryTaxEUR: Double { countryTaxIsPercent ? baseValueEUR * (safeCountryTax / 100.0) : safeCountryTax }
@@ -987,19 +990,13 @@ struct SimulatedAddEditSheet: View {
             let targetCurrency = await MainActor.run { viewModel.preferredCurrency }
             
             if let data = await service.fetchStockData(for: ticker) {
-                let stockCurrency = data.currency
-                var conversionRate = 1.0
-                
-                if stockCurrency != targetCurrency {
-                    conversionRate = await service.fetchExchangeRate(from: stockCurrency, to: targetCurrency)
-                }
-                
-                let finalRate = conversionRate
+                // nil si le taux est indisponible : on garde alors le taux actuel
+                let finalRate = await service.fetchExchangeRate(from: data.currency, to: targetCurrency)
                 
                 await MainActor.run {
                     currentPrice = data.price
                     currency = data.currency
-                    usdToEurRate = finalRate
+                    if let rate = finalRate { usdToEurRate = rate }
                     isFetching = false
                 }
             } else { await MainActor.run { isFetching = false } }
@@ -1026,7 +1023,7 @@ struct SimulatedAddEditSheet: View {
     
     private func deletePosition() {
         if let pos = itemToEdit {
-            let valEUR = pos.quantity * pos.currentPrice * (pos.currency == "USD" ? pos.usdToEurRate : 1.0)
+            let valEUR = pos.quantity * pos.currentPrice * pos.conversionRate
             simulatedCash += valEUR
             tradeCashImpacts[pos.ticker, default: 0] += valEUR
         }

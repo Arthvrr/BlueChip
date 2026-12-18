@@ -5,8 +5,10 @@ import CoreSpotlight
 @main
 struct BlueChipApp: App {
     
-    // 1. CRÉATION DU CONTENEUR PARTAGÉ (L'UNIQUE CERVEAU 🧠)
-    @StateObject private var sharedViewModel = PortfolioViewModel()
+    // 1. L'UNIQUE CERVEAU 🧠 : le ViewModel est détenu par l'AppDelegate,
+    // qui gère aussi la barre des menus (NSStatusItem + panneau non activant)
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    private var sharedViewModel: PortfolioViewModel { appDelegate.viewModel }
     
     static let sharedModelContainer: ModelContainer = {
         let schema = Schema([
@@ -174,17 +176,7 @@ struct BlueChipApp: App {
             }
         }
         
-        // 4. BARRE DES MENUS
-        MenuBarExtra("BlueChip", image: "MenuBarIcon") {
-            // On passe EXACTEMENT le même cerveau à la barre des menus
-            MenuBarDashboardView(viewModel: sharedViewModel)
-                .onAppear {
-                    // Si l'app est lancée en tâche de fond (fenêtre fermée), on s'assure
-                    // que les données sont bien récupérées par l'unique ViewModel
-                    let context = BlueChipApp.sharedModelContainer.mainContext
-                    sharedViewModel.fetchData(context: context)
-                }
-        }
-        .menuBarExtraStyle(.window)
+        // 4. BARRE DES MENUS : gérée par MenuBarController (voir MenuBarController.swift)
+        // MenuBarExtra(.window) activait toute l'app à chaque clic sur l'icône.
     }
 }

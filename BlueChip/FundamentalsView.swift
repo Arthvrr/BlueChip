@@ -230,6 +230,7 @@ struct FundamentalsView: View {
                 privacyMode: $privacyMode
             )
         }
+        .chartZoomRoute(tab: .fundamentals, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in
             FundamentalsFullScreenChartView(
                 zoomType: type,

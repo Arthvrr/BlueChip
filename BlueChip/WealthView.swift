@@ -165,6 +165,7 @@ struct WealthView: View {
         .sheet(item: $editingLiability) { liability in
             EditWealthLiabilitySheet(viewModel: viewModel, liabilityToEdit: liability)
         }
+        .chartZoomRoute(tab: .wealth, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in
             WealthFullScreenChartView(zoomType: type, viewModel: viewModel, privacyMode: $privacyMode)
         }

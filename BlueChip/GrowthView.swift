@@ -76,6 +76,7 @@ struct GrowthView: View {
         }
         .background(Color(NSColor.windowBackgroundColor))
         .sheet(isPresented: $showGoalSheet) { EditGrowthGoalView(viewModel: viewModel) }
+        .chartZoomRoute(tab: .growth, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in GrowthFullScreenChartView(zoomType: type, viewModel: viewModel, privacyMode: $privacyMode) }
     }
 }
