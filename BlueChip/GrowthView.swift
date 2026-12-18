@@ -164,12 +164,22 @@ struct GrowthDashboardSection: View {
         return returns.max() ?? 0
     }
     
+    var bestYearNumber: Int? {
+        viewModel.growthYears.filter { $0.year <= currentYear }.max(by: { yearReturn($0) < yearReturn($1) })?.year
+    }
+    func yearReturn(_ yearData: GrowthYear) -> Double {
+        let effectiveEnd = (yearData.year == currentYear) ? viewModel.currentTotalCapital : yearData.endWallet
+        let base = yearData.startWallet + yearData.invested
+        return base > 0 ? (effectiveEnd - base) / base : 0
+    }
+    var currencySymbol: String { AppCurrency(rawValue: viewModel.preferredCurrency)?.symbol ?? "€" }
+
     var body: some View {
         VStack(spacing: 16) {
             HStack(spacing: 16) {
                 let totalInvested = viewModel.manuallyInvested > 0 ? viewModel.manuallyInvested : viewModel.positionsInvestedSum
-                DashboardCard(title: "Current Wallet Value", value: viewModel.currentTotalCapital.formatted(.currency(code: viewModel.preferredCurrency).precision(.fractionLength(2))), privacyMode: $privacyMode)
-                DashboardCard(title: "Total Invested", value: totalInvested.formatted(.currency(code: viewModel.preferredCurrency).precision(.fractionLength(2))), privacyMode: $privacyMode)
+                DashboardCard(title: "Current Wallet Value", value: viewModel.currentTotalCapital.formatted(.currency(code: viewModel.preferredCurrency).precision(.fractionLength(2))), privacyMode: $privacyMode, explanation: "Everything your brokerage account is worth right now: market value of your positions plus available cash.", details: [HeaderCardDetail(label: "Stock Value", value: hzMoney(viewModel.totalValue, viewModel.preferredCurrency)), HeaderCardDetail(label: "+ Cash", value: hzMoney(viewModel.availableCash, viewModel.preferredCurrency)), HeaderCardDetail(label: "= Wallet", value: hzMoney(viewModel.currentTotalCapital, viewModel.preferredCurrency), isTotal: true)])
+                DashboardCard(title: "Total Invested", value: totalInvested.formatted(.currency(code: viewModel.preferredCurrency).precision(.fractionLength(2))), privacyMode: $privacyMode, explanation: "Money you have put into the portfolio from your own pocket (your Initial Investment). If it is 0, the amount paid for your current positions is used instead.", details: [HeaderCardDetail(label: "Manual amount", value: hzMoney(viewModel.manuallyInvested, viewModel.preferredCurrency)), HeaderCardDetail(label: "Amount paid for positions", value: hzMoney(viewModel.positionsInvestedSum, viewModel.preferredCurrency)), HeaderCardDetail(label: "Used", value: hzMoney(totalInvested, viewModel.preferredCurrency), isTotal: true)], editor: HeaderCardEditor(label: "Edit Initial Investment", value: $viewModel.manuallyInvested, currencySymbol: currencySymbol))
                 
                 VStack(alignment: .leading, spacing: 4) {
                     let totalPct = totalInvested > 0 ? (viewModel.allTimeReturnEUR / totalInvested) : 0
@@ -188,16 +198,18 @@ struct GrowthDashboardSection: View {
                 .padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110)
                 .background(Color(NSColor.controlBackgroundColor)).cornerRadius(10)
                 .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+                .headerCardZoom(title: "All-Time Return", value: hzMoney(viewModel.allTimeReturnEUR, viewModel.preferredCurrency, signed: true), valueColor: viewModel.allTimeReturnEUR >= 0 ? .green : .red, explanation: "Your overall gain since the beginning: wallet value minus what you invested. It includes market gains, dividends and past realized profits.", details: [HeaderCardDetail(label: "Wallet value", value: hzMoney(viewModel.currentTotalCapital, viewModel.preferredCurrency)), HeaderCardDetail(label: "− Total Invested", value: hzMoney(totalInvested, viewModel.preferredCurrency)), HeaderCardDetail(label: "= Return", value: hzMoney(viewModel.allTimeReturnEUR, viewModel.preferredCurrency, signed: true), isTotal: true), HeaderCardDetail(label: "Return %", value: hzPct(totalInvested > 0 ? viewModel.allTimeReturnEUR / totalInvested : 0, signed: true), isTotal: true)], privacyMode: $privacyMode)
                 
-                DashboardCard(title: "Best Year Return", value: bestYearReturn.formatted(.percent.precision(.fractionLength(2))), privacyMode: $privacyMode)
+                DashboardCard(title: "Best Year Return", value: bestYearReturn.formatted(.percent.precision(.fractionLength(2))), privacyMode: $privacyMode, explanation: "Your best calendar-year performance, excluding new deposits: (end value − (start value + money added)) ÷ (start value + money added).", details: [HeaderCardDetail(label: "Year", value: bestYearNumber.map { String($0) } ?? "-")])
             }
             HStack(spacing: 16) {
                 let averageReturnEUR = viewModel.allTimeReturnEUR / Double(max(1, activeYearsCount))
+                let totalInvested = viewModel.manuallyInvested > 0 ? viewModel.manuallyInvested : viewModel.positionsInvestedSum
                 let sym = AppCurrency(rawValue: viewModel.preferredCurrency)?.symbol ?? "€"
-                DashboardCard(title: "Avg. Return / Year (\(sym))", value: averageReturnEUR.formatted(.currency(code: viewModel.preferredCurrency).precision(.fractionLength(2)).sign(strategy: .always())), privacyMode: $privacyMode)
-                DashboardCard(title: "Avg. Return / Year (%)", value: viewModel.averageReturnPercent.formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always())), privacyMode: $privacyMode)
-                DashboardCard(title: "CAGR (Compound Growth)", value: viewModel.cagr.formatted(.percent.precision(.fractionLength(2))), privacyMode: $privacyMode)
-                DashboardCard(title: "Active Years Tracked", value: "\(activeYearsCount)", privacyMode: $privacyMode)
+                DashboardCard(title: "Avg. Return / Year (\(sym))", value: averageReturnEUR.formatted(.currency(code: viewModel.preferredCurrency).precision(.fractionLength(2)).sign(strategy: .always())), privacyMode: $privacyMode, explanation: "All-time return spread evenly over your active years. A simple average, not compounded.", details: [HeaderCardDetail(label: "All-Time Return", value: hzMoney(viewModel.allTimeReturnEUR, viewModel.preferredCurrency, signed: true)), HeaderCardDetail(label: "÷ Active years", value: "\(activeYearsCount)"), HeaderCardDetail(label: "= Per year", value: hzMoney(averageReturnEUR, viewModel.preferredCurrency, signed: true), isTotal: true)])
+                DashboardCard(title: "Avg. Return / Year (%)", value: viewModel.averageReturnPercent.formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always())), privacyMode: $privacyMode, explanation: "Average of your yearly percentage returns, each year counting equally. Years with no activity are ignored.", details: viewModel.growthYears.filter { $0.year <= currentYear }.sorted { $0.year < $1.year }.map { HeaderCardDetail(label: String($0.year), value: hzPct(yearReturn($0), signed: true)) })
+                DashboardCard(title: "CAGR (Compound Growth)", value: viewModel.cagr.formatted(.percent.precision(.fractionLength(2))), privacyMode: $privacyMode, explanation: "The constant yearly growth rate that turns your invested amount into today's wallet value over your active years. Unlike a simple average, it accounts for compounding.", details: [HeaderCardDetail(label: "Total return", value: hzPct(totalInvested > 0 ? viewModel.allTimeReturnEUR / totalInvested : 0, signed: true)), HeaderCardDetail(label: "Over", value: "\(activeYearsCount) years"), HeaderCardDetail(label: "CAGR", value: hzPct(viewModel.cagr), isTotal: true)])
+                DashboardCard(title: "Active Years Tracked", value: "\(activeYearsCount)", privacyMode: $privacyMode, explanation: "Number of calendar years since your portfolio start year (set in Settings), current year included.", details: [HeaderCardDetail(label: "Start year", value: String(viewModel.dividendStartYear)), HeaderCardDetail(label: "Current year", value: String(currentYear))])
             }
         }
     }

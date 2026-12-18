@@ -48,9 +48,9 @@ struct WealthView: View {
                 // 1. DASHBOARD: 8 SUMMARY CARDS
                 VStack(spacing: 16) {
                     HStack(spacing: 16) {
-                        DashboardCard(title: "True Net Worth", value: viewModel.trueNetWorth.formatted(.currency(code: currency)), privacyMode: $privacyMode)
-                        DashboardCard(title: "Total Assets", value: viewModel.totalAssets.formatted(.currency(code: currency)), privacyMode: $privacyMode)
-                        DashboardCard(title: "Total Liabilities", value: viewModel.totalLiabilities.formatted(.currency(code: currency)), privacyMode: $privacyMode)
+                        DashboardCard(title: "True Net Worth", value: viewModel.trueNetWorth.formatted(.currency(code: currency)), privacyMode: $privacyMode, explanation: "What you really own: all your assets (brokerage account + manual assets) minus all your debts.", details: [HeaderCardDetail(label: "Total Assets", value: hzMoney(viewModel.totalAssets, currency)), HeaderCardDetail(label: "− Total Liabilities", value: hzMoney(viewModel.totalLiabilities, currency)), HeaderCardDetail(label: "= Net worth", value: hzMoney(viewModel.trueNetWorth, currency), isTotal: true)])
+                        DashboardCard(title: "Total Assets", value: viewModel.totalAssets.formatted(.currency(code: currency)), privacyMode: $privacyMode, explanation: "Current value of everything you own: your brokerage account (stocks + cash) plus the assets you added manually.", details: viewModel.allWealthAssets.map { HeaderCardDetail(label: $0.name, value: hzMoney($0.current, currency)) })
+                        DashboardCard(title: "Total Liabilities", value: viewModel.totalLiabilities.formatted(.currency(code: currency)), privacyMode: $privacyMode, explanation: "Sum of all the debts you have entered (mortgage, loans…).", details: viewModel.manualWealthLiabilities.map { HeaderCardDetail(label: $0.name, value: hzMoney($0.amount, currency)) })
                         
                         // Net P/L (Assets) - Modifié en noir (.primary)
                         VStack(alignment: .leading, spacing: 6) {
@@ -60,10 +60,11 @@ struct WealthView: View {
                                 .foregroundColor(.primary)
                                 .blur(radius: isPrivate ? 8 : 0)
                         }.padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110).background(Color(NSColor.controlBackgroundColor)).cornerRadius(10).shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+                        .headerCardZoom(title: "Net P/L (Assets)", value: hzMoney(viewModel.totalWealthVariationEUR, currency, signed: true), explanation: "Gain or loss on all your assets: current value minus the amount you originally put into them.", details: [HeaderCardDetail(label: "Current value", value: hzMoney(viewModel.totalAssets, currency)), HeaderCardDetail(label: "− Invested", value: hzMoney(viewModel.totalWealthInvested, currency)), HeaderCardDetail(label: "= Net P/L", value: hzMoney(viewModel.totalWealthVariationEUR, currency, signed: true), isTotal: true)], privacyMode: $privacyMode)
                     }
                     
                     HStack(spacing: 16) {
-                        DashboardCard(title: "Wealth Goal", value: viewModel.wealthGoalTarget.formatted(.currency(code: currency)), privacyMode: $privacyMode)
+                        DashboardCard(title: "Wealth Goal", value: viewModel.wealthGoalTarget.formatted(.currency(code: currency)), privacyMode: $privacyMode, explanation: "The net worth you are aiming for. Progress is your True Net Worth divided by this target.", details: [HeaderCardDetail(label: "True Net Worth", value: hzMoney(viewModel.trueNetWorth, currency)), HeaderCardDetail(label: "Remaining", value: hzMoney(max(0, viewModel.wealthGoalTarget - viewModel.trueNetWorth), currency)), HeaderCardDetail(label: "Progress", value: hzPct(viewModel.wealthGoalProgress, decimals: 1), isTotal: true)], editor: HeaderCardEditor(label: "Edit Wealth Goal", value: $viewModel.wealthGoalTarget, currencySymbol: AppCurrency(rawValue: currency)?.symbol ?? "€"))
                         
                         // Overall Assets ROI - Modifié en noir (.primary)
                         VStack(alignment: .leading, spacing: 6) {
@@ -73,6 +74,7 @@ struct WealthView: View {
                                 .foregroundColor(.primary)
                                 .blur(radius: isPrivate ? 8 : 0)
                         }.padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110).background(Color(NSColor.controlBackgroundColor)).cornerRadius(10).shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+                        .headerCardZoom(title: "Overall Assets ROI", value: hzPct(viewModel.totalWealthVariationPercent, signed: true), explanation: "Return on all your assets: Net P/L divided by the total amount invested in them.", details: [HeaderCardDetail(label: "Net P/L", value: hzMoney(viewModel.totalWealthVariationEUR, currency, signed: true)), HeaderCardDetail(label: "÷ Invested", value: hzMoney(viewModel.totalWealthInvested, currency)), HeaderCardDetail(label: "Best asset", value: viewModel.bestWealthAsset, isTotal: true)], privacyMode: $privacyMode)
                         
                         // Debt-to-Asset Ratio - Modifié en noir (.primary)
                         VStack(alignment: .leading, spacing: 6) {
@@ -82,8 +84,9 @@ struct WealthView: View {
                                 .foregroundColor(.primary)
                                 .blur(radius: isPrivate ? 8 : 0)
                         }.padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110).background(Color(NSColor.controlBackgroundColor)).cornerRadius(10).shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+                        .headerCardZoom(title: "Debt-to-Asset Ratio", value: hzPct(viewModel.debtToAssetRatio, decimals: 1), explanation: "Share of your assets financed by debt: liabilities divided by assets. Below 30% is generally considered healthy.", details: [HeaderCardDetail(label: "Total Liabilities", value: hzMoney(viewModel.totalLiabilities, currency)), HeaderCardDetail(label: "÷ Total Assets", value: hzMoney(viewModel.totalAssets, currency))], privacyMode: $privacyMode)
                         
-                        DashboardCard(title: "Brokerage Weight", value: viewModel.wealthStockWeight.formatted(.percent.precision(.fractionLength(2))), privacyMode: $privacyMode)
+                        DashboardCard(title: "Brokerage Weight", value: viewModel.wealthStockWeight.formatted(.percent.precision(.fractionLength(2))), privacyMode: $privacyMode, explanation: "Share of your total assets held in the brokerage account (stocks + cash).", details: [HeaderCardDetail(label: "Brokerage account", value: hzMoney(viewModel.currentTotalCapital, currency)), HeaderCardDetail(label: "÷ Total Assets", value: hzMoney(viewModel.totalAssets, currency))])
                     }
                 }
                 

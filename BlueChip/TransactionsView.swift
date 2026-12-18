@@ -190,22 +190,22 @@ struct TransactionsDashboardSection: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack(spacing: 16) {
-                txCard("Total Deposited",    value: totalDeposited)
-                txCard("Total Withdrawn",    value: totalWithdrawn)
-                txCard("Net Cash Flow",      value: netCashFlow)
-                txCard("Total Invested",     value: totalBought)
+                txCard("Total Deposited", value: totalDeposited, explanation: "Sum of all deposits into your account for the transactions currently shown (filters apply).", details: [HeaderCardDetail(label: "Deposits", value: "\(tx.filter { $0.type == .deposit }.count)")])
+                txCard("Total Withdrawn", value: totalWithdrawn, explanation: "Sum of all withdrawals from your account for the transactions currently shown.", details: [HeaderCardDetail(label: "Withdrawals", value: "\(tx.filter { $0.type == .withdrawal }.count)")])
+                txCard("Net Cash Flow", value: netCashFlow, explanation: "Money that actually stayed in the account from your pocket: deposits minus withdrawals.", details: [HeaderCardDetail(label: "Deposited", value: hzMoney(totalDeposited, viewModel.preferredCurrency)), HeaderCardDetail(label: "− Withdrawn", value: hzMoney(totalWithdrawn, viewModel.preferredCurrency)), HeaderCardDetail(label: "= Net cash flow", value: hzMoney(netCashFlow, viewModel.preferredCurrency, signed: true), isTotal: true)])
+                txCard("Total Invested", value: totalBought, explanation: "Total amount spent on buy transactions.", details: [HeaderCardDetail(label: "Buys", value: "\(tx.filter { $0.type == .buy }.count)"), HeaderCardDetail(label: "Average buy", value: hzMoney(totalBought / Double(max(1, tx.filter { $0.type == .buy }.count)), viewModel.preferredCurrency))])
             }
             HStack(spacing: 16) {
-                txCard("Total Sold",         value: totalSold)
-                txCard("Net Invested",       value: netInvested)
-                txCard("Total Fees & Taxes", value: totalCustomFees)
-                DashboardCard(title: "Transactions Found", value: "\(tx.count)", titleIcon: nil, privacyMode: $privacyMode)
+                txCard("Total Sold", value: totalSold, explanation: "Total amount received from sell transactions.", details: [HeaderCardDetail(label: "Sells", value: "\(tx.filter { $0.type == .sell }.count)")])
+                txCard("Net Invested", value: netInvested, explanation: "Money that remains invested in the market: buys minus sells.", details: [HeaderCardDetail(label: "Bought", value: hzMoney(totalBought, viewModel.preferredCurrency)), HeaderCardDetail(label: "− Sold", value: hzMoney(totalSold, viewModel.preferredCurrency)), HeaderCardDetail(label: "= Net invested", value: hzMoney(netInvested, viewModel.preferredCurrency, signed: true), isTotal: true)])
+                txCard("Total Fees & Taxes", value: totalCustomFees, explanation: "Sum of every custom column (fees, taxes…) across the transactions shown.", details: [HeaderCardDetail(label: "Share of buys + sells", value: hzPct((totalBought + totalSold) > 0 ? totalCustomFees / (totalBought + totalSold) : 0))])
+                DashboardCard(title: "Transactions Found", value: "\(tx.count)", titleIcon: nil, privacyMode: $privacyMode, explanation: "Number of transactions matching the current search, type and period filters.", details: TransactionType.allCases.map { type in HeaderCardDetail(label: type.rawValue, value: "\(tx.filter { $0.type == type }.count)") })
             }
         }
     }
 
     @ViewBuilder
-    func txCard(_ title: String, value: Double) -> some View {
+    func txCard(_ title: String, value: Double, explanation: String, details: [HeaderCardDetail] = []) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.subheadline).foregroundColor(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             Text(value.formatted(.currency(code: viewModel.preferredCurrency).precision(.fractionLength(2))))
@@ -215,6 +215,7 @@ struct TransactionsDashboardSection: View {
         .padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110)
         .background(Color(NSColor.controlBackgroundColor)).cornerRadius(10)
         .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+        .headerCardZoom(title: title, value: hzMoney(value, viewModel.preferredCurrency), explanation: explanation, details: details, privacyMode: $privacyMode)
     }
 }
 

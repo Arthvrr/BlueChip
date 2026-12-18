@@ -112,12 +112,30 @@ struct BlueChipWatermark: View {
 struct DashboardCard: View {
     let title: String; let value: String; var titleIcon: String? = nil
     @Binding var privacyMode: Bool
-    
+    // Zoom (optionnel) : si une explication est fournie, la case devient cliquable et ouvre un popover.
+    var explanation: String? = nil
+    var details: [HeaderCardDetail] = []
+    var editor: HeaderCardEditor? = nil
+
+    init(title: String, value: String, titleIcon: String? = nil, privacyMode: Binding<Bool>,
+         explanation: String? = nil, details: [HeaderCardDetail] = [], editor: HeaderCardEditor? = nil) {
+        self.title = title; self.value = value; self.titleIcon = titleIcon
+        self._privacyMode = privacyMode
+        self.explanation = explanation; self.details = details; self.editor = editor
+    }
+
     var body: some View {
+        if let explanation {
+            card.headerCardZoom(title: title, value: value, explanation: explanation,
+                                details: details, editor: editor, privacyMode: $privacyMode)
+        } else {
+            card
+        }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                // MODIFIÉ : On remplace le "(€)" écrit en dur dans le titre s'il y est, par le symbole approprié
-                // Optionnel: si tu veux nettoyer le titre, tu peux le faire ici, mais vu qu'on passe 'value' formaté, c'est bon.
                 Text(title).font(.subheadline).foregroundColor(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 if let icon = titleIcon { Image(systemName: icon).foregroundColor(.secondary).font(.caption) }
             }

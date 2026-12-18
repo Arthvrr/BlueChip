@@ -694,8 +694,6 @@ struct CompositionTabView: View {
     @Binding var privacyMode: Bool
     
     @State private var selection: Set<Position.ID> = []
-    @State private var showCashSheet = false
-    @State private var showInvestedSheet = false
     @State private var showGoalSheet = false
     
     @State private var showAddPositionSheet = false
@@ -740,21 +738,16 @@ struct CompositionTabView: View {
                 // --- DASHBOARD ---
                 VStack(spacing: 16) {
                     HStack(spacing: 16) {
-                        Button(action: { showCashSheet = true }) { DashboardCard(title: "Cash", value: viewModel.availableCash.formatted(.currency(code: viewModel.preferredCurrency)), privacyMode: $privacyMode) }.buttonStyle(.plain)
-                        Button(action: { showInvestedSheet = true }) { DashboardCard(title: "Initial Investment", value: viewModel.manuallyInvested.formatted(.currency(code: viewModel.preferredCurrency)), privacyMode: $privacyMode) }.buttonStyle(.plain)
-                        DashboardCard(title: "Total (Current + Cash)", value: viewModel.currentTotalCapital.formatted(.currency(code: viewModel.preferredCurrency)), privacyMode: $privacyMode)
-                        DashboardCard(title: "Stock Value", value: viewModel.totalValue.formatted(.currency(code: viewModel.preferredCurrency)), privacyMode: $privacyMode)
+                        cashCard
+                        initialInvestmentCard
+                        totalCapitalCard
+                        stockValueCard
                     }
                     HStack(spacing: 16) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Unrealized P/L").font(.subheadline).foregroundColor(.secondary).lineLimit(1)
-                            Text(trueROIValue.formatted(.currency(code: viewModel.preferredCurrency).sign(strategy: .always()))).font(.title2).fontWeight(.bold).foregroundColor(getColor(for: trueROIValue)).blur(radius: privacyMode ? 8 : 0)
-                            Text(trueROIPercent.formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always()))).font(.caption).padding(.horizontal, 6).padding(.vertical, 2).background(getColor(for: trueROIValue).opacity(0.1)).foregroundColor(getColor(for: trueROIValue)).cornerRadius(4).blur(radius: privacyMode ? 8 : 0)
-                        }.padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110).background(Color(NSColor.controlBackgroundColor)).cornerRadius(10).shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
-                        
-                        DashboardCard(title: "Positions", value: "\(viewModel.positionCount)", privacyMode: $privacyMode)
-                        DashboardCard(title: "Annual Dividends", value: viewModel.totalDividends.formatted(.currency(code: viewModel.preferredCurrency)), privacyMode: $privacyMode)
-                        DashboardCard(title: "Total Yield", value: viewModel.portfolioYield.formatted(.percent.precision(.fractionLength(2))), privacyMode: $privacyMode)
+                        unrealizedPLCard
+                        positionsCard
+                        annualDividendsCard
+                        totalYieldCard
                     }
                 }
                 
@@ -865,8 +858,6 @@ struct CompositionTabView: View {
                 }
             }.padding()
         }
-        .sheet(isPresented: $showCashSheet) { SimpleNumberEditView(title: "Edit Cash", value: $viewModel.availableCash, currencySymbol: AppCurrency(rawValue: viewModel.preferredCurrency)?.symbol ?? "€") }
-        .sheet(isPresented: $showInvestedSheet) { SimpleNumberEditView(title: "Edit Initial Investment", value: $viewModel.manuallyInvested, currencySymbol: AppCurrency(rawValue: viewModel.preferredCurrency)?.symbol ?? "€") }
         .sheet(isPresented: $showGoalSheet) { EditGoalView(viewModel: viewModel) }
         
         .sheet(isPresented: $showAddPositionSheet) { EditPositionView(viewModel: viewModel, position: nil) }
@@ -875,6 +866,141 @@ struct CompositionTabView: View {
         .chartZoomRoute(tab: .composition, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in FullScreenChartView(zoomType: type, viewModel: viewModel, privacyMode: $privacyMode) }
     }
+
+    // MARK: - Header cards (zoom on click)
+
+    private var currencySymbol: String { AppCurrency(rawValue: viewModel.preferredCurrency)?.symbol ?? "€" }
+    private func money(_ v: Double, signed: Bool = false) -> String {
+        signed ? v.formatted(.currency(code: viewModel.preferredCurrency).sign(strategy: .always()))
+               : v.formatted(.currency(code: viewModel.preferredCurrency))
+    }
+    private func pct(_ v: Double, signed: Bool = false) -> String {
+        signed ? v.formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always()))
+               : v.formatted(.percent.precision(.fractionLength(2)))
+    }
+
+    private var cashCard: some View {
+        let cash = viewModel.availableCash
+        let capital = viewModel.currentTotalCapital
+        return DashboardCard(title: "Cash", value: money(cash), privacyMode: $privacyMode)
+            .headerCardZoom(
+                title: "Cash", value: money(cash),
+                explanation: "Uninvested money available in your brokerage account. It counts in your total capital and in the yield denominator, but not in Stock Value.",
+                details: [
+                    HeaderCardDetail(label: "Share of total capital", value: pct(capital > 0 ? cash / capital : 0))
+                ],
+                editor: HeaderCardEditor(label: "Edit Cash", value: $viewModel.availableCash, currencySymbol: currencySymbol),
+                privacyMode: $privacyMode)
+    }
+
+    private var initialInvestmentCard: some View {
+        let manual = viewModel.manuallyInvested
+        let costBasis = viewModel.positionsInvestedSum
+        return DashboardCard(title: "Initial Investment", value: money(manual), privacyMode: $privacyMode)
+            .headerCardZoom(
+                title: "Initial Investment", value: money(manual),
+                explanation: "Total money you have deposited into the portfolio. It is the reference used to compute your Unrealized P/L. If left at 0, the amount you paid for your positions is used instead.",
+                details: [
+                    HeaderCardDetail(label: "Manual amount", value: money(manual)),
+                    HeaderCardDetail(label: "Amount paid for positions", value: money(costBasis)),
+                    HeaderCardDetail(label: "Used for P/L", value: money(totalInvested), isTotal: true)
+                ],
+                editor: HeaderCardEditor(label: "Edit Initial Investment", value: $viewModel.manuallyInvested, currencySymbol: currencySymbol),
+                privacyMode: $privacyMode)
+    }
+
+    private var totalCapitalCard: some View {
+        let total = viewModel.currentTotalCapital
+        return DashboardCard(title: "Total (Current + Cash)", value: money(total), privacyMode: $privacyMode)
+            .headerCardZoom(
+                title: "Total (Current + Cash)", value: money(total),
+                explanation: "Everything the portfolio is worth right now: the market value of all your positions plus your available cash, converted to \(viewModel.preferredCurrency).",
+                details: [
+                    HeaderCardDetail(label: "Stock Value", value: money(viewModel.totalValue)),
+                    HeaderCardDetail(label: "+ Cash", value: money(viewModel.availableCash)),
+                    HeaderCardDetail(label: "= Total", value: money(total), isTotal: true)
+                ],
+                privacyMode: $privacyMode)
+    }
+
+    private var stockValueCard: some View {
+        let value = viewModel.totalValue
+        let invested = viewModel.positionsInvestedSum
+        return DashboardCard(title: "Stock Value", value: money(value), privacyMode: $privacyMode)
+            .headerCardZoom(
+                title: "Stock Value", value: money(value),
+                explanation: "Market value of all your positions: quantity × latest Yahoo Finance price, converted to \(viewModel.preferredCurrency) at the current exchange rate.",
+                details: [
+                    HeaderCardDetail(label: "Amount paid for positions", value: money(invested)),
+                    HeaderCardDetail(label: "Market gain", value: money(value - invested, signed: true)),
+                    HeaderCardDetail(label: "Invested share of capital", value: pct(viewModel.currentTotalCapital > 0 ? value / viewModel.currentTotalCapital : 0), isTotal: true)
+                ],
+                privacyMode: $privacyMode)
+    }
+
+    private var unrealizedPLCard: some View {
+        let color = getColor(for: trueROIValue)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Unrealized P/L").font(.subheadline).foregroundColor(.secondary).lineLimit(1)
+            Text(money(trueROIValue, signed: true)).font(.title2).fontWeight(.bold).foregroundColor(color).blur(radius: privacyMode ? 8 : 0)
+            Text(pct(trueROIPercent, signed: true)).font(.caption).padding(.horizontal, 6).padding(.vertical, 2).background(color.opacity(0.1)).foregroundColor(color).cornerRadius(4).blur(radius: privacyMode ? 8 : 0)
+        }
+        .padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110).background(Color(NSColor.controlBackgroundColor)).cornerRadius(10).shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+        .headerCardZoom(
+            title: "Unrealized P/L", value: money(trueROIValue, signed: true), valueColor: color,
+            explanation: "How much richer (or poorer) you are than what you put in: total capital minus your initial investment. It is \"unrealized\" because nothing has been sold yet.",
+            details: [
+                HeaderCardDetail(label: "Total (Current + Cash)", value: money(viewModel.currentTotalCapital)),
+                HeaderCardDetail(label: "− Initial Investment", value: money(totalInvested)),
+                HeaderCardDetail(label: "= P/L", value: money(trueROIValue, signed: true), isTotal: true),
+                HeaderCardDetail(label: "Return", value: pct(trueROIPercent, signed: true), isTotal: true)
+            ],
+            privacyMode: $privacyMode)
+    }
+
+    private var positionsCard: some View {
+        let count = viewModel.positionCount
+        let total = viewModel.totalValue
+        let largest = viewModel.positions.max(by: { $0.currentValueEUR < $1.currentValueEUR })
+        var lines = [HeaderCardDetail(label: "Average position size", value: money(count > 0 ? total / Double(count) : 0))]
+        if let largest, total > 0 {
+            lines.append(HeaderCardDetail(label: "Largest: \(largest.ticker)", value: pct(largest.currentValueEUR / total)))
+        }
+        return DashboardCard(title: "Positions", value: "\(count)", privacyMode: $privacyMode)
+            .headerCardZoom(
+                title: "Positions", value: "\(count)",
+                explanation: "Number of distinct lines held in the portfolio. More lines usually means better diversification, as long as no single line dominates.",
+                details: lines,
+                privacyMode: $privacyMode)
+    }
+
+    private var annualDividendsCard: some View {
+        let annual = viewModel.totalDividends
+        return DashboardCard(title: "Annual Dividends", value: money(annual), privacyMode: $privacyMode)
+            .headerCardZoom(
+                title: "Annual Dividends", value: money(annual),
+                explanation: "Gross dividends you can expect over the next 12 months: each position's quantity × annual dividend per share, converted to \(viewModel.preferredCurrency). Taxes are not deducted.",
+                details: [
+                    HeaderCardDetail(label: "Per month", value: money(annual / 12)),
+                    HeaderCardDetail(label: "Per day", value: money(annual / 365))
+                ],
+                privacyMode: $privacyMode)
+    }
+
+    private var totalYieldCard: some View {
+        let yield = viewModel.portfolioYield
+        return DashboardCard(title: "Total Yield", value: pct(yield), privacyMode: $privacyMode)
+            .headerCardZoom(
+                title: "Total Yield", value: pct(yield),
+                explanation: "Dividend yield of the whole portfolio, cash included: annual dividends divided by total capital. Holding cash lowers this figure.",
+                details: [
+                    HeaderCardDetail(label: "Annual Dividends", value: money(viewModel.totalDividends)),
+                    HeaderCardDetail(label: "÷ Total (Current + Cash)", value: money(viewModel.currentTotalCapital)),
+                    HeaderCardDetail(label: "Yield on stocks only", value: pct(viewModel.totalValue > 0 ? viewModel.totalDividends / viewModel.totalValue : 0), isTotal: true)
+                ],
+                privacyMode: $privacyMode)
+    }
+
     func getColor(for value: Double) -> Color { value >= 0 ? .green : .red }
 }
 

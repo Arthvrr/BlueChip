@@ -365,6 +365,15 @@ struct BenchmarkDashboardSection: View {
         return portfolioAvgReturn - best.averageReturn(years: allYears)
     }
 
+    var currentYearData: GrowthYear? { viewModel.growthYears.first(where: { $0.year == currentYear }) }
+    var bestPortfolioYear: Int? { allYears.max { (portfolioReturns[$0] ?? 0) < (portfolioReturns[$1] ?? 0) } }
+    var worstPortfolioYear: Int? { allYears.min { (portfolioReturns[$0] ?? 0) < (portfolioReturns[$1] ?? 0) } }
+    func zoomCAGR(_ endValue: Double) -> Double {
+        let n = Double(allYears.count)
+        guard n > 0, endValue > 0 else { return 0 }
+        return pow(endValue / 10000.0, 1.0 / n) - 1
+    }
+
     var portfolio10k: Double {
         var value = 10000.0
         for y in allYears { value *= (1 + (portfolioReturns[y] ?? 0) / 100.0) }
@@ -393,6 +402,7 @@ struct BenchmarkDashboardSection: View {
                 .padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110)
                 .background(Color(NSColor.controlBackgroundColor)).cornerRadius(10)
                 .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+                .headerCardZoom(title: "Portfolio Return \(String(currentYear))", value: hzPoints(portfolioCurrentYear), explanation: "Your portfolio's performance this year, excluding new deposits: current capital minus (start-of-year value + money added this year), divided by that same base.", details: [HeaderCardDetail(label: "Start-of-year value", value: hzMoney(currentYearData?.startWallet ?? 0, viewModel.preferredCurrency)), HeaderCardDetail(label: "+ Invested this year", value: hzMoney(currentYearData?.invested ?? 0, viewModel.preferredCurrency)), HeaderCardDetail(label: "Current capital", value: hzMoney(viewModel.currentTotalCapital, viewModel.preferredCurrency)), HeaderCardDetail(label: "Return", value: hzPoints(portfolioCurrentYear), isTotal: true)], privacyMode: $privacyMode)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Portfolio Avg. Return").font(.subheadline).foregroundColor(.secondary).lineLimit(1)
@@ -404,6 +414,7 @@ struct BenchmarkDashboardSection: View {
                 .padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110)
                 .background(Color(NSColor.controlBackgroundColor)).cornerRadius(10)
                 .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+                .headerCardZoom(title: "Portfolio Avg. Return", value: hzPoints(portfolioAvgReturn), explanation: "Simple average of your yearly returns from \(String(startYear)) to \(String(currentYear)). Each year counts equally, without compounding.", details: [HeaderCardDetail(label: "Years averaged", value: "\(allYears.count)"), HeaderCardDetail(label: "Best year" + (bestPortfolioYear.map { " (\(String($0)))" } ?? ""), value: hzPoints(bestPortfolioYear.flatMap { portfolioReturns[$0] } ?? 0)), HeaderCardDetail(label: "Worst year" + (worstPortfolioYear.map { " (\(String($0)))" } ?? ""), value: hzPoints(worstPortfolioYear.flatMap { portfolioReturns[$0] } ?? 0))], privacyMode: $privacyMode)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Best Index (Avg.)").font(.subheadline).foregroundColor(.secondary).lineLimit(1)
@@ -420,6 +431,7 @@ struct BenchmarkDashboardSection: View {
                 .padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110)
                 .background(Color(NSColor.controlBackgroundColor)).cornerRadius(10)
                 .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+                .headerCardZoom(title: "Best Index (Avg.)", value: bestIndex?.name ?? "—", explanation: "The benchmark index with the highest average yearly return over the same years as your portfolio.", details: [HeaderCardDetail(label: "Average yearly return", value: hzPoints(bestIndex?.averageReturn(years: allYears) ?? 0)), HeaderCardDetail(label: "Your portfolio", value: hzPoints(portfolioAvgReturn))], privacyMode: $privacyMode)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("vs Best Index (Avg.)").font(.subheadline).foregroundColor(.secondary).lineLimit(1)
@@ -436,10 +448,11 @@ struct BenchmarkDashboardSection: View {
                 .padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110)
                 .background(Color(NSColor.controlBackgroundColor)).cornerRadius(10)
                 .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+                .headerCardZoom(title: "vs Best Index (Avg.)", value: hzPoints(portfolioVsBest), valueColor: portfolioVsBest >= 0 ? .green : .red, explanation: "Gap between your average yearly return and the best index's. Positive means you beat it on average.", details: [HeaderCardDetail(label: "Portfolio avg. return", value: hzPoints(portfolioAvgReturn)), HeaderCardDetail(label: "− " + (bestIndex?.name ?? "Best index"), value: hzPoints(bestIndex?.averageReturn(years: allYears) ?? 0)), HeaderCardDetail(label: "= Gap", value: hzPoints(portfolioVsBest), isTotal: true)], privacyMode: $privacyMode)
             }
             HStack(spacing: 16) {
-                DashboardCard(title: "Indices Tracked", value: "\(viewModel.benchmarkIndices.count)", titleIcon: nil, privacyMode: $privacyMode)
-                DashboardCard(title: "Years Tracked", value: "\(currentYear - startYear + 1)", titleIcon: nil, privacyMode: $privacyMode)
+                DashboardCard(title: "Indices Tracked", value: "\(viewModel.benchmarkIndices.count)", titleIcon: nil, privacyMode: $privacyMode, explanation: "Number of benchmark indices you compare your portfolio against.", details: viewModel.benchmarkIndices.map { HeaderCardDetail(label: $0.name, value: hzPoints($0.averageReturn(years: allYears)) + " avg.") })
+                DashboardCard(title: "Years Tracked", value: "\(currentYear - startYear + 1)", titleIcon: nil, privacyMode: $privacyMode, explanation: "Number of calendar years compared, from your portfolio start year to the current year.", details: [HeaderCardDetail(label: "From", value: String(startYear)), HeaderCardDetail(label: "To", value: String(currentYear))])
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Portfolio 10k\(sym) Simulation").font(.subheadline).foregroundColor(.secondary).lineLimit(1)
@@ -451,6 +464,7 @@ struct BenchmarkDashboardSection: View {
                 .padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110)
                 .background(Color(NSColor.controlBackgroundColor)).cornerRadius(10)
                 .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+                .headerCardZoom(title: "Portfolio 10k\(sym) Simulation", value: hzMoney(portfolio10k, viewModel.preferredCurrency, decimals: 0), explanation: "What 10,000 invested at the start of \(String(startYear)) would be worth today if it had earned your portfolio's yearly returns, compounded year after year.", details: [HeaderCardDetail(label: "Total return", value: hzPct(portfolio10k / 10000 - 1, signed: true)), HeaderCardDetail(label: "Equivalent yearly growth", value: hzPct(zoomCAGR(portfolio10k), signed: true))], privacyMode: $privacyMode)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Best Index 10k\(sym)").font(.subheadline).foregroundColor(.secondary).lineLimit(1)
@@ -467,6 +481,7 @@ struct BenchmarkDashboardSection: View {
                 .padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110)
                 .background(Color(NSColor.controlBackgroundColor)).cornerRadius(10)
                 .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+                .headerCardZoom(title: "Best Index 10k\(sym)", value: bestIndex == nil ? "—" : hzMoney(best10k, viewModel.preferredCurrency, decimals: 0), explanation: "The same 10,000 simulation, but following the best index's yearly returns. Compare it with your portfolio's result.", details: [HeaderCardDetail(label: "Total return", value: hzPct(best10k / 10000 - 1, signed: true)), HeaderCardDetail(label: "Your portfolio", value: hzMoney(portfolio10k, viewModel.preferredCurrency, decimals: 0)), HeaderCardDetail(label: "Difference", value: hzMoney(portfolio10k - best10k, viewModel.preferredCurrency, signed: true, decimals: 0), isTotal: true)], privacyMode: $privacyMode)
             }
         }
     }
