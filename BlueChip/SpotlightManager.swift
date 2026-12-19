@@ -14,7 +14,7 @@ class SpotlightManager {
         
         CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [domainIdentifier]) { error in
             if let error = error {
-                print("Erreur de suppression Spotlight : \(error.localizedDescription)")
+                debugLog("Erreur de suppression Spotlight : \(error.localizedDescription)")
                 return
             }
             
@@ -108,11 +108,7 @@ class SpotlightManager {
             }
             
             CSSearchableIndex.default().indexSearchableItems(searchableItems) { error in
-                if let error = error {
-                    //print("Erreur d'indexation Spotlight : \(error.localizedDescription)")
-                } else {
-                    //print("Indexation Spotlight réussie pour \(searchableItems.count) éléments.")
-                }
+                if let error { debugLog("Spotlight indexing error: \(error.localizedDescription)") }
             }
         }
     }

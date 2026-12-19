@@ -127,6 +127,11 @@ struct SettingsView: View {
                     }
                     .padding(.vertical, 8)
                 }
+
+                // NOTIFICATIONS : chaque alerte de l'app est personnalisable
+                Section {
+                    NotificationSettingsSection()
+                }
                 
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
@@ -344,7 +349,7 @@ struct SettingsView: View {
             }
             .padding(16)
         }
-        .frame(width: 550, height: 600)
+        .frame(minWidth: 600, idealWidth: 620, minHeight: 640, idealHeight: 720)
         
         // --- MODIFICATEURS EXPORT / IMPORT ---
         .fileExporter(

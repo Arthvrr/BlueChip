@@ -120,7 +120,7 @@ struct AboutBlueChipView: View {
             .padding(20)
             .background(Color(NSColor.windowBackgroundColor).opacity(0.8))
         }
-        .frame(width: 600, height: 750)
+        .frame(minWidth: 600, idealWidth: 600, minHeight: 480, idealHeight: 750)
     }
 }
 

@@ -35,7 +35,7 @@ class ChatHistoryManager {
                 NotificationCenter.default.post(name: NSNotification.Name("ChatHistoryUpdated"), object: nil)
             }
         } catch {
-            print("Erreur critique lors de la sauvegarde de l'historique pour \(tab): \(error)")
+            debugLog("Erreur critique lors de la sauvegarde de l'historique pour \(tab): \(error)")
         }
     }
 
@@ -53,7 +53,7 @@ class ChatHistoryManager {
             let decodedMessages = try decoder.decode([ChatMessage].self, from: data)
             return decodedMessages
         } catch {
-            print("⚠️ Erreur de décodage JSON pour \(tab): \(error)")
+            debugLog("⚠️ Erreur de décodage JSON pour \(tab): \(error)")
             // On ne supprime plus le fichier ici brutalement !
             // Peut-être que la structure de ChatMessage a changé. On retourne simplement nil pour forcer un nouveau chat.
             return nil
@@ -66,10 +66,10 @@ class ChatHistoryManager {
         do {
             if FileManager.default.fileExists(atPath: fileURL.path) {
                 try FileManager.default.removeItem(at: fileURL)
-                print("🗑 Historique effacé pour \(tab)")
+                debugLog("🗑 Historique effacé pour \(tab)")
             }
         } catch {
-            print("Erreur lors de la suppression de l'historique pour \(tab): \(error)")
+            debugLog("Erreur lors de la suppression de l'historique pour \(tab): \(error)")
         }
         
         DispatchQueue.main.async {
@@ -229,7 +229,7 @@ struct AICopilotView: View {
                 .background(Color(NSColor.windowBackgroundColor))
             }
         }
-        .frame(width: 700, height: 600)
+        .frame(minWidth: 700, idealWidth: 700, minHeight: 480, idealHeight: 600)
         .onAppear {
             if !geminiApiKey.isEmpty && messages.isEmpty {
                 // 1. On ignore totalement la variable "resumeChat" du bouton parent.

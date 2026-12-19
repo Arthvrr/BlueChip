@@ -17,8 +17,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     
     private var menuBarController: MenuBarController?
     
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Le délégué des notifications doit exister avant la fin du lancement
+        // pour recevoir le clic qui a éventuellement lancé l'app.
+        _ = NotificationManager.shared
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         menuBarController = MenuBarController(viewModel: viewModel)
+        viewModel.startPeriodicNotifications()
     }
     
     // Retour dans l'app (Cmd+Tab...) : ré-affiche les fenêtres retirées pour le panneau

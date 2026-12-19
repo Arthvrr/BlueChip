@@ -1081,7 +1081,7 @@ struct ExposureEditorSheet: View {
                 .disabled(totalPercentage > 100.0)
             }.padding()
         }
-        .frame(width: 550, height: 600)
+        .frame(minWidth: 550, idealWidth: 550, minHeight: 480, idealHeight: 600)
         .onAppear {
             self.segments = position.revenueExposures ?? []
         }

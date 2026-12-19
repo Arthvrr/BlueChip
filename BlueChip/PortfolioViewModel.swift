@@ -51,14 +51,14 @@ class YahooFinanceService {
         do {
             let (data, response) = try await URLSession.shared.data(for: makeRequest(url))
             if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-                print("Yahoo HTTP \(http.statusCode) for \(ticker)")
+                debugLog("Yahoo HTTP \(http.statusCode) for \(ticker)")
                 return nil
             }
             let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any]
             let chart = json?["chart"] as? [String: Any]
             return (chart?["result"] as? [[String: Any]])?.first
         } catch {
-            print("Yahoo Error (\(ticker)): \(error.localizedDescription)")
+            debugLog("Yahoo Error (\(ticker)): \(error.localizedDescription)")
             return nil
         }
     }
@@ -205,6 +205,11 @@ class PortfolioViewModel: ObservableObject {
     // Variation du jour : clôture précédente par ticker (rafraîchie à chaque refreshPrices)
     private(set) var previousCloseByTicker: [String: Double] = [:]
     private(set) var latestMarketTime: Date? = nil
+
+    // Variation du jour : référence "fin de journée précédente" (voir updateDailySnapshots)
+    @Published var dailyBaseline: DailySnapshot? = PortfolioViewModel.loadSnapshotForInit()
+    // Dernier rafraîchissement réussi des cours
+    @Published var lastPriceRefresh: Date? = nil
     
     // Matrice de corrélation réelle (rendements journaliers sur 1 an)
     @Published var correlationMatrix: [CorrelationItem] = []
@@ -244,7 +249,7 @@ class PortfolioViewModel: ObservableObject {
                 if let prefCurr = existingSettings.preferredCurrency { self.preferredCurrency = prefCurr }
             }
         } catch {
-            print("Erreur de chargement des données dans le ViewModel (Menu Bar) : \(error)")
+            debugLog("Erreur de chargement des données dans le ViewModel (Menu Bar) : \(error)")
         }
     }
     
@@ -564,6 +569,8 @@ class PortfolioViewModel: ObservableObject {
         positions.sort(using: sortOrder)
         updateDividendsViewData()
         isLoading = false
+        lastPriceRefresh = Date()
+        updateDailySnapshots()
         
         checkAlertsAndNotify()
     }
@@ -863,110 +870,148 @@ class PortfolioViewModel: ObservableObject {
         didSet { UserDefaults.standard.set(Array(notifiedAlerts), forKey: PortfolioViewModel.notifiedAlertsKey) }
     }
     
-    /// Variation réelle du jour (cours actuel vs clôture précédente), dans la devise préférée.
-    /// nil tant qu'aucune clôture précédente n'est connue (avant le premier refresh).
-    var dailyPortfolioChange: (value: Double, percent: Double)? {
-        var change = 0.0
-        var hasData = false
-        for pos in positions {
-            guard let previousClose = previousCloseByTicker[pos.ticker] else { continue }
-            change += pos.quantity * (pos.currentPrice - previousClose) * pos.conversionRate
-            hasData = true
+    // =====================================================================
+    // MARK: - VARIATION DU JOUR (2 valeurs persistées seulement)
+    // =====================================================================
+    // dailyBaseline = dernière valeur connue du jour précédent ("fin de journée hier")
+    // dailyLatest   = dernière valeur connue du jour en cours
+    // Au premier refresh d'un nouveau jour, dailyLatest devient la nouvelle référence.
+
+    struct DailySnapshot: Codable, Equatable {
+        var day: String      // yyyy-MM-dd (heure locale)
+        var value: Double
+        var date: Date
+    }
+
+    private static let dailyBaselineKey = "daily_baseline_snapshot"
+    private static let dailyLatestKey = "daily_latest_snapshot"
+
+    static func loadSnapshotForInit() -> DailySnapshot? { loadSnapshot(dailyBaselineKey) }
+
+    private static func loadSnapshot(_ key: String) -> DailySnapshot? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(DailySnapshot.self, from: data)
+    }
+    private static func saveSnapshot(_ snap: DailySnapshot?, _ key: String) {
+        if let snap, let data = try? JSONEncoder().encode(snap) {
+            UserDefaults.standard.set(data, forKey: key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: key)
         }
-        guard hasData else { return nil }
-        let previousCapital = currentTotalCapital - change
-        return (change, previousCapital > 0 ? change / previousCapital : 0)
+    }
+
+    private static func dayKey(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
+    }
+
+    /// Met à jour les 2 instantanés après un refresh des cours.
+    func updateDailySnapshots() {
+        guard !positions.isEmpty else { return }
+        let now = Date()
+        let today = Self.dayKey(now)
+        let value = currentTotalCapital
+        var baseline = Self.loadSnapshot(Self.dailyBaselineKey)
+        var latest = Self.loadSnapshot(Self.dailyLatestKey)
+
+        if let last = latest, last.day != today {
+            // Nouveau jour : la dernière valeur de la veille devient la référence
+            baseline = last
+        }
+        latest = DailySnapshot(day: today, value: value, date: now)
+
+        Self.saveSnapshot(baseline, Self.dailyBaselineKey)
+        Self.saveSnapshot(latest, Self.dailyLatestKey)
+        dailyBaseline = baseline
+    }
+
+    /// Variation du jour = valeur actuelle − valeur de fin de journée précédente.
+    var dailyChange: (value: Double, percent: Double, since: Date)? {
+        guard let base = dailyBaseline, base.value > 0, base.day != Self.dayKey(Date()) else { return nil }
+        let diff = currentTotalCapital - base.value
+        return (diff, diff / base.value, base.date)
+    }
+
+    // =====================================================================
+    // MARK: - ALERTES
+    // =====================================================================
+
+    private func money(_ v: Double, signed: Bool = false) -> String {
+        let f = FloatingPointFormatStyle<Double>.Currency(code: preferredCurrency)
+        return signed ? v.formatted(f.sign(strategy: .always())) : v.formatted(f)
+    }
+
+    private func notify(_ kind: NotificationKind, id: String, title: String, subtitle: String = "", body: String, redacted: String? = nil) {
+        guard !notifiedAlerts.contains(id) else { return }
+        NotificationManager.shared.sendImmediateNotification(kind: kind, title: title, subtitle: subtitle, body: body, redactedBody: redacted)
+        notifiedAlerts.insert(id)
     }
 
     func checkAlertsAndNotify() {
-        let targetCurrency = preferredCurrency
-        
-        // -----------------------------------------------------
-        // 1. Target Prices (Opportunités d'achat / Vente)
-        // -----------------------------------------------------
+        // 1. Target prices
         for pos in positions {
             let alertId = "pos_target_\(pos.ticker)"
             // Réarme l'alerte quand le cours repasse nettement au-dessus de la cible (+3 %)
             if let target = pos.targetPrice, target > 0, pos.currentPrice > target * 1.03 { notifiedAlerts.remove(alertId) }
             if let target = pos.targetPrice, target > 0, pos.currentPrice <= target {
-                if !notifiedAlerts.contains(alertId) {
-                    NotificationManager.shared.sendImmediateNotification(
-                        title: "🎯 Target Reached: \(pos.ticker)",
-                        subtitle: "Portfolio Position",
-                        body: "The price of \(pos.ticker) (\(pos.currentPrice.formatted(.currency(code: pos.currency.isEmpty ? "USD" : pos.currency)))) has hit your target of \(target.formatted())."
-                    )
-                    notifiedAlerts.insert(alertId)
-                }
+                notify(.positionTarget, id: alertId,
+                       title: "🎯 Target Reached: \(pos.ticker)", subtitle: "Portfolio Position",
+                       body: "The price of \(pos.ticker) (\(pos.currentPrice.formatted(.currency(code: pos.currency.isEmpty ? "USD" : pos.currency)))) has hit your target of \(target.formatted()).")
             }
         }
         
         for item in watchlistItems {
             let alertId = "watch_target_\(item.ticker)"
-            // Réarme l'alerte quand le cours repasse nettement au-dessus de la cible (+3 %)
             if item.targetPrice > 0, item.currentPrice > item.targetPrice * 1.03 { notifiedAlerts.remove(alertId) }
             if item.targetPrice > 0, item.currentPrice <= item.targetPrice {
-                if !notifiedAlerts.contains(alertId) {
-                    NotificationManager.shared.sendImmediateNotification(
-                        title: "📉 Buying Opportunity: \(item.ticker)",
-                        subtitle: "Watchlist Alert",
-                        body: "\(item.ticker) dropped to \(item.currentPrice.formatted(.currency(code: item.currency.isEmpty ? "USD" : item.currency))), hitting your target of \(item.targetPrice.formatted())."
-                    )
-                    notifiedAlerts.insert(alertId)
+                notify(.watchlistTarget, id: alertId,
+                       title: "📉 Buying Opportunity: \(item.ticker)", subtitle: "Watchlist Alert",
+                       body: "\(item.ticker) dropped to \(item.currentPrice.formatted(.currency(code: item.currency.isEmpty ? "USD" : item.currency))), hitting your target of \(item.targetPrice.formatted()).")
+            }
+        }
+        
+        // 2. Volatilité du jour (seuil réglable)
+        if let daily = dailyChange, abs(daily.percent) >= NotificationPrefs.volatilityThreshold / 100 {
+            let volAlertId = "volatility_\(Self.dayKey(Date()))"
+            if !notifiedAlerts.contains(volAlertId) {
+                let isUp = daily.percent > 0
+                let pct = daily.percent.formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always()))
+                notifiedAlerts = notifiedAlerts.filter { !$0.hasPrefix("volatility_") }
+                notify(.volatility, id: volAlertId,
+                       title: "\(isUp ? "🚀" : "🎢") High Volatility Detected", subtitle: "Daily Market Action",
+                       body: "Your portfolio moved by \(pct) (\(money(daily.value, signed: true))) today.",
+                       redacted: "Your portfolio moved by \(pct) today.")
+            }
+        }
+
+        // 3. Concentration (une position dépasse X % du portefeuille)
+        let threshold = NotificationPrefs.concentrationThreshold / 100
+        if totalValue > 0 {
+            for pos in positions {
+                let weight = pos.currentValueEUR / totalValue
+                let alertId = "concentration_\(pos.ticker)"
+                if weight < threshold - 0.02 { notifiedAlerts.remove(alertId) }
+                if weight >= threshold {
+                    notify(.concentration, id: alertId,
+                           title: "⚖️ Concentration Alert: \(pos.ticker)", subtitle: "Portfolio Balance",
+                           body: "\(pos.ticker) now weighs \(weight.formatted(.percent.precision(.fractionLength(1)))) of your portfolio, above your \(Int(NotificationPrefs.concentrationThreshold))% limit.")
                 }
             }
         }
         
-        // -----------------------------------------------------
-        // 2. Alerte de Volatilité Journalière (> 2% ou < -2%)
-        // -----------------------------------------------------
-        // Variation réelle du jour : cours actuel vs clôture précédente (Yahoo previousClose)
-        if let daily = dailyPortfolioChange, abs(daily.percent) >= 0.02 {
-            // Clé = date de la séance (heure de New York), pour ne pas re-notifier le week-end la séance du vendredi
-            let sessionFormatter = DateFormatter()
-            sessionFormatter.locale = Locale(identifier: "en_US_POSIX")
-            sessionFormatter.timeZone = TimeZone(identifier: "America/New_York")
-            sessionFormatter.dateFormat = "yyyy-MM-dd"
-            let sessionString = sessionFormatter.string(from: latestMarketTime ?? Date())
-            let volAlertId = "volatility_\(sessionString)"
-            
-            if !notifiedAlerts.contains(volAlertId) {
-                let isUp = daily.percent > 0
-                let sign = isUp ? "+" : ""
-                let emoji = isUp ? "🚀" : "🎢"
-                
-                NotificationManager.shared.sendImmediateNotification(
-                    title: "\(emoji) High Volatility Detected",
-                    subtitle: "Daily Market Action",
-                    body: "Your portfolio moved by \(sign)\(daily.percent.formatted(.percent.precision(.fractionLength(2)))) (\(sign)\(daily.value.formatted(.currency(code: targetCurrency)))) today."
-                )
-                // On ne garde que l'alerte de volatilité de la séance courante
-                notifiedAlerts = notifiedAlerts.filter { !$0.hasPrefix("volatility_") }
-                notifiedAlerts.insert(volAlertId)
-            }
-        }
-        
-        // -----------------------------------------------------
-        // 3. Goals (Vérification de tous les objectifs)
-        // -----------------------------------------------------
-        
-        // 3. Objectif Principal (Goal)
+        // 4. Objectifs
         if currentGoalTarget > 0, currentGoalValue >= currentGoalTarget {
-            let alertId = "goal_reached_\(currentGoalTarget)"
-            if !notifiedAlerts.contains(alertId) {
-                NotificationManager.shared.sendImmediateNotification(
-                    title: "🏆 Goal Reached!",
-                    subtitle: "Congratulations!",
-                    body: "Your portfolio has surpassed your goal of \(currentGoalTarget.formatted(.currency(code: targetCurrency)))."
-                )
-                notifiedAlerts.insert(alertId)
-            }
+            notify(.goalComposition, id: "goal_reached_\(currentGoalTarget)_\(currentGoalType.rawValue)",
+                   title: "🏆 Goal Reached!", subtitle: "Congratulations!",
+                   body: "Your portfolio has surpassed your goal of \(money(currentGoalTarget)).",
+                   redacted: "Your portfolio has surpassed your Composition goal.")
         }
         
-        // A. GROWTH GOAL (Percent, Currency, or CAGR)
         if growthGoalTarget > 0 {
             let currentValue: Double
             let formattedGoal: String
-            
             switch growthGoalType {
             case .targetReturnPercent:
                 currentValue = averageReturnPercent * 100
@@ -974,305 +1019,265 @@ class PortfolioViewModel: ObservableObject {
             case .targetReturnCurrency:
                 let currentYear = Calendar.current.component(.year, from: Date())
                 if let yearData = growthYears.first(where: { $0.year == currentYear }) {
-                    let base = yearData.startWallet + yearData.invested
-                    currentValue = currentTotalCapital - base
-                } else {
-                    currentValue = 0.0
-                }
-                formattedGoal = growthGoalTarget.formatted(.currency(code: targetCurrency))
+                    currentValue = currentTotalCapital - (yearData.startWallet + yearData.invested)
+                } else { currentValue = 0 }
+                formattedGoal = money(growthGoalTarget)
             case .cagr:
                 currentValue = cagr * 100
                 formattedGoal = "\(growthGoalTarget.formatted(.number.precision(.fractionLength(2))))%"
             }
-            
             if currentValue >= growthGoalTarget {
-                let alertId = "growth_goal_reached_\(growthGoalTarget)_\(growthGoalType.rawValue)"
-                if !notifiedAlerts.contains(alertId) {
-                    NotificationManager.shared.sendImmediateNotification(
-                        title: "🚀 Growth Goal Reached!",
-                        subtitle: "Composition Dashboard",
-                        body: "Your portfolio has surpassed your growth goal of \(formattedGoal)."
-                    )
-                    notifiedAlerts.insert(alertId)
-                }
+                notify(.goalGrowth, id: "growth_goal_reached_\(growthGoalTarget)_\(growthGoalType.rawValue)",
+                       title: "🚀 Growth Goal Reached!", subtitle: "Growth",
+                       body: "Your portfolio has surpassed your growth goal of \(formattedGoal).",
+                       redacted: "Your portfolio has surpassed your growth goal.")
             }
         }
         
-        // B. DIVIDEND GOAL (Annual Income, Yield, Current Year or All-Time)
         if dividendGoalTarget > 0 {
-            let goalType = dividendGoalType ?? .dividendsAnnual
             let currentValue: Double
-            let formattedGoal: String
-            let goalDescription: String // <-- NOUVEAU : Un texte sur mesure !
-            
-            switch goalType {
+            let isPercent: Bool
+            let goalDescription: String
+            switch dividendGoalType {
             case .dividendsAnnual:
-                currentValue = totalDividends
-                formattedGoal = dividendGoalTarget.formatted(.currency(code: targetCurrency))
-                goalDescription = "expected annual dividend"
+                currentValue = totalDividends; isPercent = false; goalDescription = "expected annual dividend"
             case .portfolioYield:
-                currentValue = portfolioYield * 100
-                formattedGoal = "\(dividendGoalTarget.formatted(.number.precision(.fractionLength(2))))%"
-                goalDescription = "portfolio yield"
+                currentValue = portfolioYield * 100; isPercent = true; goalDescription = "portfolio yield"
             case .currentYearTotal:
                 let currentYear = Calendar.current.component(.year, from: Date())
-                currentValue = dividendYears.first(where: { $0.year == currentYear })?.total ?? 0.0
-                formattedGoal = dividendGoalTarget.formatted(.currency(code: targetCurrency))
-                goalDescription = "dividends received this year"
+                currentValue = dividendYears.first(where: { $0.year == currentYear })?.total ?? 0
+                isPercent = false; goalDescription = "dividends received this year"
             case .allTimeTotal:
                 currentValue = dividendYears.reduce(0) { $0 + $1.total }
-                formattedGoal = dividendGoalTarget.formatted(.currency(code: targetCurrency))
-                goalDescription = "total all-time received dividends"
+                isPercent = false; goalDescription = "total all-time received dividends"
             }
-            
+            let formattedGoal = isPercent ? "\(dividendGoalTarget.formatted(.number.precision(.fractionLength(2))))%" : money(dividendGoalTarget)
             if currentValue >= dividendGoalTarget {
-                let alertId = "dividend_goal_reached_\(dividendGoalTarget)_\(goalType.rawValue)"
-                if !notifiedAlerts.contains(alertId) {
-                    NotificationManager.shared.sendImmediateNotification(
-                        title: "💸 Dividend Goal Reached!",
-                        subtitle: "Passive Income Tracker",
-                        body: "Congratulations! You have hit your \(goalDescription) goal of \(formattedGoal)."
-                    )
-                    notifiedAlerts.insert(alertId)
-                }
+                notify(.goalDividends, id: "dividend_goal_reached_\(dividendGoalTarget)_\(dividendGoalType.rawValue)",
+                       title: "💸 Dividend Goal Reached!", subtitle: "Passive Income Tracker",
+                       body: "Congratulations! You have hit your \(goalDescription) goal of \(formattedGoal).",
+                       redacted: "Congratulations! You have hit your \(goalDescription) goal.")
             }
         }
         
-        // C. TRANSACTION GOAL (Count, Invested, Sold ou Fees)
         if transactionGoalTarget > 0 {
             let currentValue: Double
-            let formattedGoal: String
-            let formattedCurrent: String
-            
             switch transactionGoalType {
-            case .count:
-                currentValue = Double(transactions.count)
-                formattedGoal = "\(Int(transactionGoalTarget))"
-                formattedCurrent = "\(Int(currentValue)) transactions"
-            case .totalInvested:
-                currentValue = transactions.filter { $0.type == .buy }.reduce(0) { $0 + $1.amountEUR }
-                formattedGoal = transactionGoalTarget.formatted(.currency(code: targetCurrency))
-                formattedCurrent = "\(currentValue.formatted(.currency(code: targetCurrency))) invested"
-            case .totalSold:
-                currentValue = transactions.filter { $0.type == .sell }.reduce(0) { $0 + $1.amountEUR }
-                formattedGoal = transactionGoalTarget.formatted(.currency(code: targetCurrency))
-                formattedCurrent = "\(currentValue.formatted(.currency(code: targetCurrency))) sold"
-            case .totalFees:
-                currentValue = transactions.reduce(0) { $0 + $1.customFields.values.reduce(0, +) }
-                formattedGoal = transactionGoalTarget.formatted(.currency(code: targetCurrency))
-                formattedCurrent = "\(currentValue.formatted(.currency(code: targetCurrency))) in fees"
+            case .count: currentValue = Double(transactions.count)
+            case .totalInvested: currentValue = transactions.filter { $0.type == .buy }.reduce(0) { $0 + $1.amountEUR }
+            case .totalSold: currentValue = transactions.filter { $0.type == .sell }.reduce(0) { $0 + $1.amountEUR }
+            case .totalFees: currentValue = transactions.reduce(0) { $0 + $1.customFields.values.reduce(0, +) }
             }
-            
+            let formattedGoal = transactionGoalType == .count ? "\(Int(transactionGoalTarget)) transactions" : money(transactionGoalTarget)
             if currentValue >= transactionGoalTarget {
-                let alertId = "transaction_goal_reached_\(transactionGoalTarget)_\(transactionGoalType.rawValue)"
-                if !notifiedAlerts.contains(alertId) {
-                    NotificationManager.shared.sendImmediateNotification(
-                        title: "🧾 Transaction Goal Reached!",
-                        subtitle: "Ledger History",
-                        body: "You have reached \(formattedCurrent), hitting your target of \(formattedGoal)."
-                    )
-                    notifiedAlerts.insert(alertId)
+                if transactionGoalType == .totalFees {
+                    // Objectif "plafond" : on prévient d'un dépassement, pas d'une réussite
+                    notify(.goalTransactions, id: "transaction_limit_exceeded_\(transactionGoalTarget)",
+                           title: "⚠️ Fees Limit Exceeded", subtitle: "Ledger History",
+                           body: "Your fees & taxes (\(money(currentValue))) are above your limit of \(formattedGoal).",
+                           redacted: "Your fees & taxes are above your limit.")
+                } else {
+                    notify(.goalTransactions, id: "transaction_goal_reached_\(transactionGoalTarget)_\(transactionGoalType.rawValue)",
+                           title: "🧾 Transaction Goal Reached!", subtitle: "Ledger History",
+                           body: "You have hit your target of \(formattedGoal).",
+                           redacted: "You have hit your transaction goal.")
                 }
             }
         }
         
-        // D. BENCHMARK GOAL (Average Alpha, Current Year Alpha, or Positive Alpha Years)
         if benchmarkGoalTarget > 0 {
             let currentYear = Calendar.current.component(.year, from: Date())
-            let startYear = dividendStartYear
-            let activeYears = Array(startYear...currentYear)
-            
-            let portfolioAvgReturn: Double = {
-                var vals: [Double] = []
-                for year in activeYears {
-                    guard let yearData = growthYears.first(where: { $0.year == year }) else { vals.append(0); continue }
-                    let isCurrentYear = year == currentYear
-                    let effectiveEnd = isCurrentYear ? currentTotalCapital : yearData.endWallet
-                    let base = yearData.startWallet + yearData.invested
-                    vals.append(base > 0 ? ((effectiveEnd - base) / base) * 100.0 : 0)
-                }
-                guard !vals.isEmpty else { return 0 }
-                return vals.reduce(0, +) / Double(vals.count)
-            }()
-            
+            let activeYears = Array(dividendStartYear...max(dividendStartYear, currentYear))
+            func yearReturn(_ year: Int) -> Double {
+                guard let yearData = growthYears.first(where: { $0.year == year }) else { return 0 }
+                let effectiveEnd = year == currentYear ? currentTotalCapital : yearData.endWallet
+                let base = yearData.startWallet + yearData.invested
+                return base > 0 ? ((effectiveEnd - base) / base) * 100.0 : 0
+            }
             let bestIndex = benchmarkIndices.max { $0.averageReturn(years: activeYears) < $1.averageReturn(years: activeYears) }
-            
+            let portfolioAvgReturn = activeYears.isEmpty ? 0 : activeYears.map(yearReturn).reduce(0, +) / Double(activeYears.count)
             let currentValue: Double
-            let formattedGoal: String
             let goalDescription: String
-            
             switch benchmarkGoalType {
             case .averageAlpha:
-                let bestAvg = bestIndex?.averageReturn(years: activeYears) ?? 0
-                currentValue = portfolioAvgReturn - bestAvg
-                formattedGoal = "\(benchmarkGoalTarget.formatted(.number.precision(.fractionLength(2))))%"
+                currentValue = portfolioAvgReturn - (bestIndex?.averageReturn(years: activeYears) ?? 0)
                 goalDescription = "average alpha"
             case .currentYearAlpha:
-                let portfolioCurrentYear: Double = {
-                    guard let yearData = growthYears.first(where: { $0.year == currentYear }) else { return 0 }
-                    let base = yearData.startWallet + yearData.invested
-                    return base > 0 ? ((currentTotalCapital - base) / base) * 100.0 : 0
-                }()
-                let bestCurrentYear = bestIndex?.returns[currentYear] ?? 0
-                currentValue = portfolioCurrentYear - bestCurrentYear
-                formattedGoal = "\(benchmarkGoalTarget.formatted(.number.precision(.fractionLength(2))))%"
+                currentValue = yearReturn(currentYear) - (bestIndex?.returns[currentYear] ?? 0)
                 goalDescription = "current year alpha"
             case .positiveAlphaYears:
-                var positiveYearsCount = 0
-                for year in activeYears {
-                    let pReturn: Double = {
-                        guard let yearData = growthYears.first(where: { $0.year == year }) else { return 0 }
-                        let isCurrentYear = year == currentYear
-                        let effectiveEnd = isCurrentYear ? currentTotalCapital : yearData.endWallet
-                        let base = yearData.startWallet + yearData.invested
-                        return base > 0 ? ((effectiveEnd - base) / base) * 100.0 : 0
-                    }()
-                    let iReturn = bestIndex?.returns[year] ?? 0
-                    if (pReturn - iReturn) > 0 { positiveYearsCount += 1 }
-                }
-                currentValue = Double(positiveYearsCount)
-                formattedGoal = "\(Int(benchmarkGoalTarget)) years"
+                currentValue = Double(activeYears.filter { yearReturn($0) - (bestIndex?.returns[$0] ?? 0) > 0 }.count)
                 goalDescription = "positive alpha years"
             }
-            
+            let formattedGoal = benchmarkGoalType == .positiveAlphaYears ? "\(Int(benchmarkGoalTarget)) years" : "\(benchmarkGoalTarget.formatted(.number.precision(.fractionLength(2))))%"
             if currentValue >= benchmarkGoalTarget {
-                let alertId = "benchmark_goal_reached_\(benchmarkGoalTarget)_\(benchmarkGoalType.rawValue)"
-                if !notifiedAlerts.contains(alertId) {
-                    NotificationManager.shared.sendImmediateNotification(
-                        title: "📈 Benchmark Goal Reached!",
-                        subtitle: "Outperformance Tracker",
-                        body: "Congratulations! You have hit your \(goalDescription) goal of \(formattedGoal)."
-                    )
-                    notifiedAlerts.insert(alertId)
-                }
+                notify(.goalBenchmark, id: "benchmark_goal_reached_\(benchmarkGoalTarget)_\(benchmarkGoalType.rawValue)",
+                       title: "📈 Benchmark Goal Reached!", subtitle: "Outperformance Tracker",
+                       body: "Congratulations! You have hit your \(goalDescription) goal of \(formattedGoal).")
             }
         }
         
-        // E. WEALTH GOAL (Net Worth, Total Assets, or Passive Income)
         if wealthGoalTarget > 0 {
-            let currentValue: Double
-            let formattedGoal: String
-            let goalDescription: String
-            
             switch wealthGoalType {
-            case .netWorth:
-                currentValue = trueNetWorth
-                formattedGoal = wealthGoalTarget.formatted(.currency(code: targetCurrency))
-                goalDescription = "true net worth"
-            case .totalAssets:
-                currentValue = totalAssets
-                formattedGoal = wealthGoalTarget.formatted(.currency(code: targetCurrency))
-                goalDescription = "total assets"
-            case .passiveIncome:
-                currentValue = fireMonthlyIncome
-                formattedGoal = wealthGoalTarget.formatted(.currency(code: targetCurrency))
-                goalDescription = "monthly passive income"
             case .debtAssetsRatio:
-                currentValue = debtToAssetRatio * 100 // <-- CORRECTION ICI : debtToAssetRatio
-                formattedGoal = "\(wealthGoalTarget.formatted(.number.precision(.fractionLength(2))))%"
-                goalDescription = "debt-to-assets ratio"
-            }
-            
-            if currentValue >= wealthGoalTarget {
-                let alertId = "wealth_goal_reached_\(wealthGoalTarget)_\(wealthGoalType.rawValue)"
-                if !notifiedAlerts.contains(alertId) {
-                    NotificationManager.shared.sendImmediateNotification(
-                        title: "🏰 Wealth Goal Reached!",
-                        subtitle: "Financial Independence",
-                        body: "Congratulations! You have hit your \(goalDescription) goal of \(formattedGoal)."
-                    )
-                    notifiedAlerts.insert(alertId)
+                // Objectif "plafond" : alerte quand le ratio dépasse la limite
+                let ratio = debtToAssetRatio * 100
+                let alertId = "wealth_debt_limit_\(wealthGoalTarget)"
+                if ratio < wealthGoalTarget { notifiedAlerts.remove(alertId) }
+                if ratio >= wealthGoalTarget {
+                    notify(.goalWealth, id: alertId,
+                           title: "⚠️ Debt Ratio Above Limit", subtitle: "Financial Independence",
+                           body: "Your debt-to-assets ratio (\(ratio.formatted(.number.precision(.fractionLength(1))))%) is above your limit of \(wealthGoalTarget.formatted(.number.precision(.fractionLength(1))))%.")
+                }
+            default:
+                let currentValue: Double
+                let goalDescription: String
+                switch wealthGoalType {
+                case .netWorth: currentValue = trueNetWorth; goalDescription = "true net worth"
+                case .totalAssets: currentValue = totalAssets; goalDescription = "total assets"
+                default: currentValue = fireMonthlyIncome; goalDescription = "monthly passive income"
+                }
+                if currentValue >= wealthGoalTarget {
+                    notify(.goalWealth, id: "wealth_goal_reached_\(wealthGoalTarget)_\(wealthGoalType.rawValue)",
+                           title: "🏰 Wealth Goal Reached!", subtitle: "Financial Independence",
+                           body: "Congratulations! You have hit your \(goalDescription) goal of \(money(wealthGoalTarget)).",
+                           redacted: "Congratulations! You have hit your \(goalDescription) goal.")
                 }
             }
         }
         
-        // -----------------------------------------------------
-        // 4. Programmation des Notifications Périodiques
-        // -----------------------------------------------------
-        scheduleDividendOutlookNotification()
-        scheduleWeeklyRecapNotification()
+        // 5. Notifications périodiques (calculées au moment de l'envoi)
+        runPeriodicNotifications()
     }
 
-    // MARK: - MÉTÉO DES DIVIDENDES (1er du mois à 9h00)
-    private func scheduleDividendOutlookNotification() {
-        let targetCurrency = preferredCurrency
-        let cal = Calendar.current
+    // =====================================================================
+    // MARK: - NOTIFICATIONS PÉRIODIQUES (contenu calculé à l'envoi)
+    // =====================================================================
+    // Un minuteur vérifie chaque minute si un envoi est dû. Si l'app n'était pas ouverte
+    // à l'heure prévue, la notification part dès la réouverture (dans une fenêtre de rattrapage).
+
+    private var periodicTimer: Timer?
+
+    func startPeriodicNotifications() {
+        // Les anciennes versions programmaient des notifications répétitives au contenu figé : on les supprime
+        NotificationManager.shared.cancelScheduledNotification(identifier: "weekly_recap")
+        NotificationManager.shared.cancelScheduledNotification(identifier: "monthly_dividend_outlook")
+        guard periodicTimer == nil else { return }
+        periodicTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.runPeriodicNotifications() }
+        }
+    }
+
+    private func lastSent(_ key: String) -> Date { UserDefaults.standard.object(forKey: "notif_lastSent_\(key)") as? Date ?? .distantPast }
+    private func markSent(_ key: String, _ date: Date = Date()) { UserDefaults.standard.set(date, forKey: "notif_lastSent_\(key)") }
+
+    /// Dernière occurrence passée de (jour de semaine, heure)
+    private func lastWeeklyOccurrence(weekday: Int, hour: Int, now: Date = Date()) -> Date? {
+        var comps = DateComponents(); comps.weekday = weekday; comps.hour = hour; comps.minute = 0
+        return Calendar.current.nextDate(after: now, matching: comps, matchingPolicy: .nextTime, direction: .backward)
+    }
+
+    /// Dernière occurrence passée de (jour du mois, heure)
+    private func lastMonthlyOccurrence(day: Int, hour: Int, now: Date = Date()) -> Date? {
+        var comps = DateComponents(); comps.day = day; comps.hour = hour; comps.minute = 0
+        return Calendar.current.nextDate(after: now, matching: comps, matchingPolicy: .nextTime, direction: .backward)
+    }
+
+    /// Vrai si l'échéance est passée, pas encore envoyée, et pas trop ancienne
+    private func isDue(_ key: String, _ due: Date?, catchUp: TimeInterval) -> Bool {
+        guard let due else { return false }
         let now = Date()
-        
-        // Cible le 1er du mois (si on est déjà le 1er mais après 9h, le système programmera automatiquement au 1er du mois SUIVANT)
-        let targetMonthIndex = cal.component(.month, from: now)
-        var nextMonthDate = cal.date(byAdding: .month, value: 1, to: now) ?? now
-        // On calcule pour le mois prochain par défaut (sauf si on est le 1er du mois avant 9h)
-        let isFirstBeforeNine = cal.component(.day, from: now) == 1 && cal.component(.hour, from: now) < 9
-        let workingMonthIndex = isFirstBeforeNine ? targetMonthIndex : cal.component(.month, from: nextMonthDate)
-        
-        let monthName = DateFormatter().monthSymbols[workingMonthIndex - 1]
-        
-        var grossTotal = 0.0
-        var netTotal = 0.0
-        var payingTickers: [String] = []
-        
-        // annualDividendNet / totalDividendEUR stockent le BRUT (même convention que updateDividendsViewData)
-        let taxMultiplier = max(0.0, 1.0 - (dividendTaxRate / 100.0))
-        
-        for pos in positions where pos.dividendMonths.contains(workingMonthIndex) {
-            let payments = max(1.0, Double(pos.dividendMonths.count))
-            
-            let grossPayment = pos.totalDividendEUR / payments
-            let netPayment = grossPayment * taxMultiplier
-            
-            grossTotal += grossPayment
-            netTotal += netPayment
-            payingTickers.append(pos.ticker)
-        }
-        
-        guard !payingTickers.isEmpty else { return }
-        
-        // Formater proprement les tickers (limite à 5 pour que ça reste lisible dans une notif)
-        let displayTickers = payingTickers.prefix(5).joined(separator: ", ") + (payingTickers.count > 5 ? " and others" : "")
-        
-        let body = "Expected: \(netTotal.formatted(.currency(code: targetCurrency))) Net (\(grossTotal.formatted(.currency(code: targetCurrency))) Gross) from \(displayTickers)."
-        
-        NotificationManager.shared.scheduleMonthlyNotification(
-            day: 1, hour: 9, minute: 0,
-            title: "💸 \(monthName) Dividend Outlook",
-            body: body,
-            identifier: "monthly_dividend_outlook"
-        )
+        return now >= due && now.timeIntervalSince(due) <= catchUp && lastSent(key) < due
     }
 
-    // MARK: - BILAN HEBDOMADAIRE (Samedi à 9h00)
-    private func scheduleWeeklyRecapNotification() {
-        let targetCurrency = preferredCurrency
-        let keyCapital = "start_of_week_capital"
-        let keyDate = "start_of_week_date"
-        
-        var startCapital = UserDefaults.standard.double(forKey: keyCapital)
-        let startDate = UserDefaults.standard.object(forKey: keyDate) as? Date ?? Date.distantPast
-        
-        // Si la date sauvegardée date d'une autre semaine (ou plus de 6 jours), on la met à jour
+    func runPeriodicNotifications() {
+        guard modelContext != nil, !positions.isEmpty else { return }
+        let now = Date()
         let cal = Calendar.current
-        if !cal.isDate(startDate, equalTo: Date(), toGranularity: .weekOfYear) {
-            startCapital = currentTotalCapital
-            UserDefaults.standard.set(startCapital, forKey: keyCapital)
-            UserDefaults.standard.set(Date(), forKey: keyDate)
+
+        // A. Weekly recap
+        let recapDue = lastWeeklyOccurrence(weekday: NotificationPrefs.weeklyRecapWeekday, hour: NotificationPrefs.weeklyRecapHour)
+        if isDue("weeklyRecap", recapDue, catchUp: 2 * 86_400) {
+            let previous = UserDefaults.standard.object(forKey: "notif_recap_lastCapital") as? Double
+            var body = "Your portfolio is worth \(money(currentTotalCapital))."
+            var redacted = "Your weekly recap is ready."
+            if let previous, previous > 0 {
+                let diff = currentTotalCapital - previous
+                let pct = (diff / previous).formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always()))
+                body += " Change since last recap: \(money(diff, signed: true)) (\(pct))."
+                redacted = "Your portfolio changed by \(pct) since last recap."
+            }
+            NotificationManager.shared.sendImmediateNotification(kind: .weeklyRecap, title: "📊 Weekly Recap", body: body, redactedBody: redacted)
+            UserDefaults.standard.set(currentTotalCapital, forKey: "notif_recap_lastCapital")
+            markSent("weeklyRecap")
         }
-        
-        let diff = currentTotalCapital - startCapital
-        let pct = startCapital > 0 ? (diff / startCapital) : 0
-        let sign = diff >= 0 ? "+" : ""
-        
-        let body = "Your portfolio closed at \(currentTotalCapital.formatted(.currency(code: targetCurrency))). A performance of \(sign)\(diff.formatted(.currency(code: targetCurrency))) (\(sign)\(pct.formatted(.percent.precision(.fractionLength(1))))) this week."
-        
-        // weekday: 7 = Samedi en Swift
-        NotificationManager.shared.scheduleWeeklyNotification(
-            weekday: 7, hour: 9, minute: 0,
-            title: "📊 Weekly Recap",
-            body: body,
-            identifier: "weekly_recap"
-        )
+
+        // B. Monthly dividend outlook (mois en cours)
+        let outlookDue = lastMonthlyOccurrence(day: NotificationPrefs.dividendOutlookDay, hour: NotificationPrefs.dividendOutlookHour)
+        if isDue("dividendOutlook", outlookDue, catchUp: 3 * 86_400) {
+            let month = cal.component(.month, from: now)
+            let taxMultiplier = max(0.0, 1.0 - (dividendTaxRate / 100.0))
+            let paying = positions.filter { $0.dividendMonths.contains(month) }
+            let gross = paying.reduce(0.0) { $0 + $1.totalDividendEUR / max(1.0, Double($1.dividendMonths.count)) }
+            if !paying.isEmpty {
+                let tickers = paying.map { $0.ticker }.prefix(5).joined(separator: ", ") + (paying.count > 5 ? " and others" : "")
+                let monthName = cal.monthSymbols[month - 1].capitalized
+                NotificationManager.shared.sendImmediateNotification(
+                    kind: .dividendOutlook, title: "💸 \(monthName) Dividend Outlook",
+                    body: "Expected: \(money(gross * taxMultiplier)) Net (\(money(gross)) Gross) from \(tickers).",
+                    redactedBody: "\(paying.count) position(s) should pay you this month: \(tickers).")
+            }
+            markSent("dividendOutlook")
+        }
+
+        // C. Dividends this week (événements "Dividend Payment" du Calendar)
+        let weekDue = lastWeeklyOccurrence(weekday: NotificationPrefs.dividendsWeekWeekday, hour: NotificationPrefs.dividendsWeekHour)
+        if isDue("dividendsThisWeek", weekDue, catchUp: 86_400) {
+            let end = now.addingTimeInterval(7 * 86_400)
+            let events = calendarEvents.filter { $0.type == .dividend && $0.date >= cal.startOfDay(for: now) && $0.date <= end }
+            if !events.isEmpty {
+                let taxMultiplier = max(0.0, 1.0 - (dividendTaxRate / 100.0))
+                let total = events.reduce(0.0) { sum, evt in
+                    guard let pos = positions.first(where: { $0.ticker == evt.ticker }) else { return sum }
+                    return sum + pos.totalDividendEUR / max(1.0, Double(pos.dividendMonths.count)) * taxMultiplier
+                }
+                let tickers = Array(Set(events.map { $0.ticker })).sorted().joined(separator: ", ")
+                NotificationManager.shared.sendImmediateNotification(
+                    kind: .dividendsThisWeek, title: "🗓️ Dividends This Week",
+                    body: "\(events.count) payment(s) expected from \(tickers): about \(money(total)) net.",
+                    redactedBody: "\(events.count) payment(s) expected this week from \(tickers).")
+            }
+            markSent("dividendsThisWeek")
+        }
+
+        // D. Ex-dividend demain (la veille à l'heure choisie)
+        if cal.component(.hour, from: now) >= NotificationPrefs.exDividendHour,
+           let tomorrow = cal.date(byAdding: .day, value: 1, to: now) {
+            for evt in calendarEvents where evt.type == .exDividend && cal.isDate(evt.date, inSameDayAs: tomorrow) {
+                notify(.exDividendTomorrow, id: "exdiv_\(evt.id.uuidString)",
+                       title: "✂️ Ex-Dividend Tomorrow: \(evt.ticker)", subtitle: "Calendar",
+                       body: "Own \(evt.ticker) by today's close to receive its next dividend.")
+            }
+        }
+
+        // E. Thèse "Under Review" sans note depuis X jours (vérifiée une fois par jour)
+        if lastSent("thesisReviewCheck") < cal.startOfDay(for: now), let context = modelContext {
+            let limit = cal.date(byAdding: .day, value: -NotificationPrefs.thesisReviewDays, to: now) ?? now
+            let theses = (try? context.fetch(FetchDescriptor<InvestmentJournal>())) ?? []
+            for thesis in theses where thesis.thesisStatus == .underReview {
+                let last = thesis.logEntries.map { $0.date }.max() ?? .distantPast
+                guard last < limit else { continue }
+                let key = "thesisReview_\(thesis.ticker)"
+                guard lastSent(key) < limit else { continue } // au plus une fois par période
+                NotificationManager.shared.sendImmediateNotification(
+                    kind: .thesisReview, title: "🔍 Review your \(thesis.ticker) thesis",
+                    body: "\(thesis.ticker) has been Under Review with no new note for \(NotificationPrefs.thesisReviewDays)+ days. Time to decide: reinforce, trim or sell?")
+                markSent(key)
+            }
+            markSent("thesisReviewCheck")
+        }
     }
-    
+
     func refreshSpotlightIndex() {
         SpotlightManager.shared.indexPortfolio(
             positions: self.positions,
@@ -1288,8 +1293,8 @@ class PortfolioViewModel: ObservableObject {
 extension PortfolioViewModel {
     // Clés UserDefaults / @AppStorage incluses dans la sauvegarde JSON
     static let backupStringKeys = ["appTheme", "geminiApiKey", "wl_urlGuruFocus", "wl_urlTipRanks", "wl_urlValuation"]
-    static let backupBoolKeys = ["privacyMode", "forcePrivacyOnStartup", "requireAuthOnStartup", "proj_enableMonthlyContrib", "proj_enableDRIP", "proj_enableInflation"]
-    static let backupDoubleKeys = ["valuation_marginOfSafety", "watchlist_marginOfSafety", "proj_timeHorizonYears", "proj_monthlyContribAmount", "proj_inflationRate"]
+    static let backupBoolKeys = ["privacyMode", "forcePrivacyOnStartup", "requireAuthOnStartup", "proj_enableMonthlyContrib", "proj_enableDRIP", "proj_enableInflation"] + NotificationPrefs.allBoolKeys
+    static let backupDoubleKeys = ["valuation_marginOfSafety", "watchlist_marginOfSafety", "proj_timeHorizonYears", "proj_monthlyContribAmount", "proj_inflationRate"] + NotificationPrefs.allDoubleKeys + NotificationPrefs.allIntKeys
     static let dividendTrackerPrefix = "divTracker_"
     
     // MARK: - FULL APP BACKUP (EXPORT)

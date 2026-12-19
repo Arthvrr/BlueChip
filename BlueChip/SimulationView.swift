@@ -540,7 +540,7 @@ struct SimulationDonutChart: View {
     
     func color(for name: String) -> Color {
         if name == "Cash" || name == "Remaining Cash" {
-            return Color(red: 0.76, green: 0.84, blue: 0.18)
+            return Color.cashColor
         }
         
         let cleanName = name.replacingOccurrences(of: " (Invested)", with: "")
@@ -972,7 +972,7 @@ struct SimulatedAddEditSheet: View {
                     .disabled(ticker.isEmpty || (tradeAction == .sell && safeTradedShares > currentShares) || hasInsufficientCash)
             }.padding()
         }
-        .frame(width: 500, height: 750)
+        .frame(minWidth: 500, idealWidth: 500, minHeight: 480, idealHeight: 750)
         .onAppear {
             if let pos = itemToEdit {
                 ticker = pos.ticker; pru = pos.averageCost; currentPrice = pos.currentPrice; dividendPerShare = pos.annualDividendNet; sector = pos.sector; currency = pos.currency; usdToEurRate = pos.usdToEurRate

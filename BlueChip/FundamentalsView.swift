@@ -1584,7 +1584,7 @@ struct CriterionFormSheet: View {
             }
             .padding(20)
         }
-        .frame(width: 560, height: 600)
+        .frame(minWidth: 560, idealWidth: 560, minHeight: 480, idealHeight: 600)
         .onAppear {
             if let crit = criterionToEdit {
                 name = crit.name
@@ -1971,7 +1971,7 @@ struct FundamentalHistorySheet: View {
             }
         }
         .padding(24)
-        .frame(width: 700, height: 640)
+        .frame(minWidth: 700, idealWidth: 700, minHeight: 480, idealHeight: 640)
         .onAppear {
             syncInitialLegacyValueIfNeeded()
         }

@@ -401,7 +401,7 @@ struct AddLogEntrySheet: View {
             }.padding()
         }
         // Agrandissement de la modale en largeur et en hauteur
-        .frame(width: 600, height: 700)
+        .frame(minWidth: 600, idealWidth: 600, minHeight: 480, idealHeight: 700)
     }
     
     private func saveLog() {
@@ -719,7 +719,7 @@ struct LogEntryReaderSheet: View {
         }
         .padding(30)
         // 1) Agrandissement de la fenêtre (de 600x500 à 800x700)
-        .frame(width: 800, height: 700)
+        .frame(minWidth: 800, idealWidth: 800, minHeight: 480, idealHeight: 700)
     }
     
     private func startEditing() {

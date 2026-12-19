@@ -37,7 +37,7 @@ struct ModernDonutChart: View {
     
     func color(for name: String) -> Color {
         if name == "Cash" || name == "Remaining Cash" {
-            return Color(red: 0.76, green: 0.84, blue: 0.18)
+            return Color.cashColor
         }
         if let vm = viewModel, vm.positions.contains(where: { $0.ticker == name }) {
             return vm.color(for: name)
@@ -926,15 +926,24 @@ struct CompositionTabView: View {
 
     private var totalCapitalCard: some View {
         let total = viewModel.currentTotalCapital
-        return DashboardCard(title: "Total (Current + Cash)", value: money(total), privacyMode: $privacyMode)
+        let daily = viewModel.dailyChange
+        var lines = [
+            HeaderCardDetail(label: "Stock Value", value: money(viewModel.totalValue)),
+            HeaderCardDetail(label: "+ Cash", value: money(viewModel.availableCash)),
+            HeaderCardDetail(label: "= Total", value: money(total), isTotal: true)
+        ]
+        if let daily {
+            lines.append(HeaderCardDetail(label: "Previous close (" + daily.since.formatted(date: .abbreviated, time: .shortened) + ")", value: money(total - daily.value)))
+            lines.append(HeaderCardDetail(label: "Change today", value: money(daily.value, signed: true) + "  " + pct(daily.percent, signed: true), isTotal: true))
+        }
+        let footer: AnyView? = daily.map {
+            AnyView(DailyChangeBadge(value: $0.value, percent: $0.percent, currency: viewModel.preferredCurrency, showValue: false, privacyMode: privacyMode))
+        }
+        return DashboardCard(title: "Total (Current + Cash)", value: money(total), privacyMode: $privacyMode, footer: footer)
             .headerCardZoom(
                 title: "Total (Current + Cash)", value: money(total),
-                explanation: "Everything the portfolio is worth right now: the market value of all your positions plus your available cash, converted to \(viewModel.preferredCurrency).",
-                details: [
-                    HeaderCardDetail(label: "Stock Value", value: money(viewModel.totalValue)),
-                    HeaderCardDetail(label: "+ Cash", value: money(viewModel.availableCash)),
-                    HeaderCardDetail(label: "= Total", value: money(total), isTotal: true)
-                ],
+                explanation: "Everything the portfolio is worth right now: the market value of all your positions plus your available cash, converted to \(viewModel.preferredCurrency). The daily change compares it with the last value recorded at the end of the previous day.",
+                details: lines,
                 privacyMode: $privacyMode)
     }
 
@@ -1292,7 +1301,7 @@ struct EditPositionView: View {
                     .disabled(ticker.isEmpty)
             }.padding()
         }
-        .frame(width: 550, height: 650)
+        .frame(minWidth: 550, idealWidth: 550, minHeight: 480, idealHeight: 650)
         .onAppear { populate() }
         .fileImporter(
             isPresented: $showFileImporter,
@@ -1309,7 +1318,7 @@ struct EditPositionView: View {
                     }
                 }
             case .failure(let error):
-                print("Failed to select image: \(error.localizedDescription)")
+                debugLog("Failed to select image: \(error.localizedDescription)")
             }
         }
     }
@@ -1328,7 +1337,7 @@ struct EditPositionView: View {
                 self.suggestedTickers = Array(decoded.quotes.prefix(5))
             }
         } catch {
-            print("Erreur recherche Yahoo: \(error)")
+            debugLog("Erreur recherche Yahoo: \(error)")
         }
     }
     

@@ -323,7 +323,7 @@ struct CalendarView: View {
             do {
                 try icalString.write(to: url, atomically: true, encoding: .utf8)
             } catch {
-                print("Failed to export iCal file: \(error)")
+                debugLog("Failed to export iCal file: \(error)")
             }
         }
     }
@@ -1246,7 +1246,7 @@ struct AddEditEventSheet: View {
                     .disabled(ticker.isEmpty)
             }.padding()
         }
-        .frame(width: 550, height: 780)
+        .frame(minWidth: 550, idealWidth: 550, minHeight: 480, idealHeight: 780)
     }
     
     func save() {
@@ -1281,19 +1281,27 @@ struct AddEditEventSheet: View {
         // =======================================================
         var notificationDate = targetEvent.date
         
-        // Si l'événement n'a pas d'heure précise, on force l'heure à 09:00 AM
+        // Si l'événement n'a pas d'heure précise, on utilise l'heure par défaut des réglages (09:00 par défaut)
         if !targetEvent.hasTime {
             var comps = Calendar.current.dateComponents([.year, .month, .day], from: targetEvent.date)
-            comps.hour = 9
+            comps.hour = NotificationPrefs.calendarHour
             comps.minute = 0
-            if let nineAM = Calendar.current.date(from: comps) {
-                notificationDate = nineAM
+            if let defaultTime = Calendar.current.date(from: comps) {
+                notificationDate = defaultTime
             }
         }
+        // Rappel X jours avant (réglage "Remind")
+        let leadDays = NotificationPrefs.calendarLeadDays
+        if leadDays > 0, let earlier = Calendar.current.date(byAdding: .day, value: -leadDays, to: notificationDate) {
+            notificationDate = earlier
+        }
+        NotificationManager.shared.cancelScheduledNotification(identifier: targetEvent.id.uuidString)
         
         // PRÉPARATION DU MESSAGE SPÉCIFIQUE
         var notifTitle = "📅 BlueChip Event: \(targetEvent.ticker)"
-        var notifBody = "\(targetEvent.type.rawValue) scheduled for \(targetEvent.ticker)."
+        let whenText = leadDays == 0 ? "" : (leadDays == 1 ? " tomorrow" : " in \(leadDays) days")
+        var notifBody = "\(targetEvent.type.rawValue) scheduled for \(targetEvent.ticker)\(whenText)."
+        var notifRedacted: String? = nil
         
         // Si c'est un dividende, on calcule les valeurs estimées !
         if targetEvent.type.rawValue.lowercased().contains("dividend"),
@@ -1308,7 +1316,8 @@ struct AddEditEventSheet: View {
             let sym = AppCurrency(rawValue: viewModel.preferredCurrency)?.symbol ?? "€"
             
             notifTitle = "💸 Dividend Payout: \(targetEvent.ticker)"
-            notifBody = "Expected: \(sym)\(String(format: "%.2f", singlePaymentGrossEUR)) Gross (\(sym)\(String(format: "%.2f", singlePaymentNetEUR)) Net)."
+            notifBody = "Expected\(whenText): \(sym)\(String(format: "%.2f", singlePaymentNetEUR)) Net (\(sym)\(String(format: "%.2f", singlePaymentGrossEUR)) Gross)."
+            notifRedacted = "\(targetEvent.ticker) dividend payment\(whenText)."
         }
         
         let now = Date()
@@ -1319,15 +1328,18 @@ struct AddEditEventSheet: View {
                 for: notificationDate,
                 title: notifTitle,
                 body: notifBody,
+                redactedBody: notifRedacted,
                 identifier: targetEvent.id.uuidString
             )
-        } else if Calendar.current.isDateInToday(targetEvent.date) {
+        } else if leadDays == 0, Calendar.current.isDateInToday(targetEvent.date) {
             // Le moment est passé (ex: il est 11h et la notif était pour 9h),
             // MAIS on est toujours le bon jour. On l'affiche tout de suite !
             NotificationManager.shared.sendImmediateNotification(
+                kind: .calendarEvents,
                 title: notifTitle,
                 subtitle: "Today",
-                body: notifBody
+                body: notifBody,
+                redactedBody: notifRedacted
             )
         }
         

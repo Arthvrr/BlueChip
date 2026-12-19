@@ -2165,7 +2165,7 @@ struct AddEditTransactionView: View {
                     .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             }.padding()
         }
-        .frame(width: 520, height: 600) // Un peu plus haut pour le dropdown
+        .frame(minWidth: 520, idealWidth: 520, minHeight: 480, idealHeight: 600) // Un peu plus haut pour le dropdown
         .onAppear { populate() }
     }
 
@@ -2182,7 +2182,7 @@ struct AddEditTransactionView: View {
                 self.suggestedTickers = Array(decoded.quotes.prefix(5))
             }
         } catch {
-            print("Erreur recherche Yahoo: \(error)")
+            debugLog("Erreur recherche Yahoo: \(error)")
         }
     }
 

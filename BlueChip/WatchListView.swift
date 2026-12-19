@@ -1611,7 +1611,7 @@ struct AddEditWatchListItemView: View {
                 }
                 Button("Save") { save() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             }.padding()
-        }.frame(width: 480, height: 620).onAppear { populate() }
+        }.frame(minWidth: 480, idealWidth: 480, minHeight: 480, idealHeight: 620).onAppear { populate() }
     }
 
     func populate() {

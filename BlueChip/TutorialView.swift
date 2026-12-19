@@ -555,6 +555,6 @@ struct TutorialView: View {
                 .controlSize(.large)
                 .padding(.bottom, 24)
         }
-        .frame(width: 700, height: 600) // Fenêtre globale considérablement agrandie
+        .frame(minWidth: 700, idealWidth: 700, minHeight: 480, idealHeight: 600) // Fenêtre globale considérablement agrandie
     }
 }

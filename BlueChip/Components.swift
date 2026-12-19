@@ -116,12 +116,16 @@ struct DashboardCard: View {
     var explanation: String? = nil
     var details: [HeaderCardDetail] = []
     var editor: HeaderCardEditor? = nil
+    /// Petit contenu optionnel sous la valeur (ex : variation du jour)
+    var footer: AnyView? = nil
 
     init(title: String, value: String, titleIcon: String? = nil, privacyMode: Binding<Bool>,
-         explanation: String? = nil, details: [HeaderCardDetail] = [], editor: HeaderCardEditor? = nil) {
+         explanation: String? = nil, details: [HeaderCardDetail] = [], editor: HeaderCardEditor? = nil,
+         footer: AnyView? = nil) {
         self.title = title; self.value = value; self.titleIcon = titleIcon
         self._privacyMode = privacyMode
         self.explanation = explanation; self.details = details; self.editor = editor
+        self.footer = footer
     }
 
     var body: some View {
@@ -134,12 +138,13 @@ struct DashboardCard: View {
     }
 
     private var card: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: footer == nil ? 6 : 4) {
             HStack {
                 Text(title).font(.subheadline).foregroundColor(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 if let icon = titleIcon { Image(systemName: icon).foregroundColor(.secondary).font(.caption) }
             }
             Text(value).font(.title2).fontWeight(.bold).lineLimit(1).minimumScaleFactor(0.8).blur(radius: privacyMode ? 8 : 0)
+            if let footer { footer }
         }
         .padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110)
         .background(Color(NSColor.controlBackgroundColor)).cornerRadius(10)

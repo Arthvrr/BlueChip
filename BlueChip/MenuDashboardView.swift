@@ -158,6 +158,17 @@ struct MenuBarDashboardView: View {
                     .font(.caption2)
                     .foregroundColor(privacyMode ? .secondary : color)
                     .fontWeight(.semibold)
+                    
+                    if let daily = viewModel.dailyChange {
+                        let dailyColor: Color = daily.value >= 0 ? .green : .red
+                        HStack(spacing: 4) {
+                            Image(systemName: daily.value >= 0 ? "arrow.up.right" : "arrow.down.right")
+                            Text(privacyMode ? "Today ***%" : "Today \(daily.percent.formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always()))) (\(daily.value.formatted(.currency(code: viewModel.preferredCurrency).precision(.fractionLength(0)).sign(strategy: .always()))))")
+                        }
+                        .font(.caption2)
+                        .fontWeight(.semibold)
+                        .foregroundColor(privacyMode ? .secondary : dailyColor)
+                    }
                 }
                 
                 Spacer()

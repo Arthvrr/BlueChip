@@ -143,6 +143,9 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .padding(.trailing, 8) // Ajout d'un padding ici pour équilibrer l'espacement avant le bouton Refresh
 
+                LastUpdatedLabel(date: viewModel.lastPriceRefresh, isLoading: viewModel.isLoading)
+                    .padding(.trailing, 8)
+
                 Button(action: { performRefresh() }) {
                     if viewModel.isLoading {
                         ProgressView().controlSize(.small)
@@ -171,6 +174,9 @@ struct ContentView: View {
             Divider()
             
             Group {
+                if viewModel.positions.isEmpty && EmptyPortfolioView.tabsNeedingPositions.contains(selectedTab) {
+                    EmptyPortfolioView(tab: selectedTab)
+                } else {
                 switch selectedTab {
                 case .composition: CompositionTabView(viewModel: viewModel, privacyMode: $privacyMode)
                 case .growth: GrowthView(viewModel: viewModel, privacyMode: $privacyMode)
@@ -194,10 +200,24 @@ struct ContentView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                }
             }
         }
         .background(Color(NSColor.windowBackgroundColor))
         .navigationTitle("")
+        // Clic sur une notification : ouverture de la page concernée
+        .onReceive(NotificationCenter.default.publisher(for: NotificationManager.openTabNotification)) { note in
+            if let raw = note.userInfo?["tab"] as? String, let tab = AppTab(rawValue: raw) {
+                withAnimation { selectedTab = tab }
+                NotificationManager.shared.pendingTab = nil
+            }
+        }
+        .onAppear {
+            if let tab = NotificationManager.shared.pendingTab {
+                selectedTab = tab
+                NotificationManager.shared.pendingTab = nil
+            }
+        }
         
         // --- TOUTES LES MODALES (SHEETS) ---
         .sheet(isPresented: $showAddSheet) { EditPositionView(viewModel: viewModel, position: nil) }

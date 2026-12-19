@@ -33,7 +33,7 @@ struct CheatSheetView: View {
             }.formStyle(.grouped)
             
             Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).padding()
-        }.frame(width: 450, height: 600)
+        }.frame(minWidth: 450, idealWidth: 450, minHeight: 480, idealHeight: 600)
     }
 }
 
