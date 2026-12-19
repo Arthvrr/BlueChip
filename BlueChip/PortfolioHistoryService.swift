@@ -14,6 +14,18 @@ struct PortfolioHistory {
     /// Indice de performance "time-weighted" (base 100) : neutralise l'effet des dépôts/retraits
     var performance: [StockPricePoint]
     var computedAt: Date
+    /// Gain cumulé par titre depuis le début (plus-values latentes + réalisées + dividendes), en devise préférée
+    var tickerContribution: [String: [StockPricePoint]] = [:]
+    /// Effet de change cumulé sur les titres détenus (variation des devises uniquement)
+    var fxEffect: [StockPricePoint] = []
+    /// S&P 500 (clôtures quotidiennes) pour le bêta
+    var benchmark: [StockPricePoint] = []
+    /// Taux de change quotidiens par devise de cotation (vers la devise préférée)
+    var fxRates: [String: [StockPricePoint]] = [:]
+    /// Dividendes cumulés par titre (pour détailler les contributeurs)
+    var tickerDividends: [String: [StockPricePoint]] = [:]
+    /// Quantités restantes d'après les transactions (pour repérer un reliquat après une vente)
+    var finalQuantities: [String: Double] = [:]
 }
 
 final class PortfolioHistoryStore: ObservableObject {
@@ -44,6 +56,13 @@ final class PortfolioHistoryStore: ObservableObject {
         guard !isLoading else { return }
         let txs = vm.transactions.sorted { $0.date < $1.date }
         guard let firstDate = txs.first?.date else { history = nil; return }
+        // Position clôturée (absente du portefeuille) : après sa dernière vente, on considère qu'il ne reste
+        // aucune action, même si la quantité vendue saisie est un peu plus petite que celle achetée.
+        let heldNow = Set(vm.positions.map { $0.ticker.trimmingCharacters(in: .whitespaces).uppercased() })
+        var lastSellIndex: [String: Int] = [:]
+        for (i, tx) in txs.enumerated() where tx.type == .sell {
+            lastSellIndex[tx.ticker.trimmingCharacters(in: .whitespaces).uppercased()] = i
+        }
 
         isLoading = true
         defer { isLoading = false }
@@ -81,7 +100,10 @@ final class PortfolioHistoryStore: ObservableObject {
             fxFallback[code] = await YahooFinanceService().fetchExchangeRate(from: code, to: pref) ?? 1.0
         }
 
-        // 3. Rejeu jour par jour
+        // 3. S&P 500 pour le bêta
+        let benchmark = await service.fetchChart(ticker: "^GSPC", params: params, interval: "1d")?.points ?? []
+
+        // 4. Rejeu jour par jour
         var qty: [String: Double] = [:]
         var cash = 0.0
         var netDeposits = 0.0
@@ -102,10 +124,21 @@ final class PortfolioHistoryStore: ObservableObject {
         var previousValue: Double? = nil
         var previousDeposits = 0.0
 
+        var tickerCum: [String: Double] = [:]
+        var tickerPrevValue: [String: Double] = [:]
+        var tickerPrevRate: [String: Double] = [:]
+        var tickerSeries: [String: [StockPricePoint]] = [:]
+        var fxCum = 0.0
+        var fxOut: [StockPricePoint] = []
+        var tickerDivCum: [String: Double] = [:]
+        var tickerDivSeries: [String: [StockPricePoint]] = [:]
+
         var day = cal.startOfDay(for: firstDate)
         let today = cal.startOfDay(for: Date())
         while day <= today {
             guard let end = cal.date(byAdding: .day, value: 1, to: day) else { break }
+            let qtyBefore = qty
+            var flows: [String: Double] = [:] // argent net mis dans chaque titre ce jour-là (dividendes en négatif)
             // Transactions du jour
             while txIndex < txs.count, txs[txIndex].date < end {
                 let tx = txs[txIndex]
@@ -114,30 +147,44 @@ final class PortfolioHistoryStore: ObservableObject {
                 switch tx.type {
                 case .deposit: cash += tx.amountEUR; netDeposits += tx.amountEUR
                 case .withdrawal: cash -= tx.amountEUR; netDeposits -= tx.amountEUR
-                case .buy: cash -= tx.amountEUR + fees; qty[t, default: 0] += tx.quantity
-                case .sell: cash += tx.amountEUR - fees; qty[t, default: 0] -= tx.quantity
-                case .dividend: cash += tx.amountEUR
+                case .buy: cash -= tx.amountEUR + fees; qty[t, default: 0] += tx.quantity; flows[t, default: 0] += tx.amountEUR + fees
+                case .sell:
+                    cash += tx.amountEUR - fees; qty[t, default: 0] -= tx.quantity; flows[t, default: 0] -= tx.amountEUR - fees
+                    if !heldNow.contains(t), lastSellIndex[t] == txIndex { qty[t] = 0 }
+                case .dividend:
+                    cash += tx.amountEUR
+                    if !t.isEmpty { flows[t, default: 0] -= tx.amountEUR; tickerDivCum[t, default: 0] += tx.amountEUR }
                 case .other: break
                 }
                 txIndex += 1
             }
 
-            if !cal.isDateInWeekend(day) || day == today {
-                var stocks = 0.0
-                for (t, q) in qty where abs(q) > 1e-9 {
-                    guard let series = prices[t] else { continue }
-                    var pi = priceIndex[t] ?? 0
-                    let close = lastValue(series, &pi, before: end) ?? 0
-                    priceIndex[t] = pi
-                    let code = currencies[t] ?? pref
-                    var rate = fxFallback[code] ?? 1.0
-                    if let fx = fxSeries[code] {
-                        var fi = fxIndex[code] ?? 0
-                        rate = lastValue(fx, &fi, before: end) ?? rate
-                        fxIndex[code] = fi
-                    }
-                    stocks += q * close * rate
+            // Valeur de chaque titre + contribution du jour + effet de change
+            var stocks = 0.0
+            for t in Set(qty.keys).union(flows.keys) {
+                guard let series = prices[t] else { continue }
+                let q = qty[t] ?? 0
+                var pi = priceIndex[t] ?? 0
+                let close = lastValue(series, &pi, before: end) ?? 0
+                priceIndex[t] = pi
+                let code = currencies[t] ?? pref
+                var rate = fxFallback[code] ?? 1.0
+                if let fx = fxSeries[code] {
+                    var fi = fxIndex[code] ?? 0
+                    rate = lastValue(fx, &fi, before: end) ?? rate
+                    fxIndex[code] = fi
                 }
+                let v = abs(q) > 1e-9 ? q * close * rate : 0
+                stocks += v
+                if let prevRate = tickerPrevRate[t], let qb = qtyBefore[t], abs(qb) > 1e-9 {
+                    fxCum += qb * close * (rate - prevRate)
+                }
+                tickerCum[t, default: 0] += v - (tickerPrevValue[t] ?? 0) - (flows[t] ?? 0)
+                tickerPrevValue[t] = v
+                tickerPrevRate[t] = rate
+            }
+
+            if !cal.isDateInWeekend(day) || day == today {
                 let value = stocks + cash
                 let flow = netDeposits - previousDeposits
                 if let prev = previousValue, prev > 0 {
@@ -148,6 +195,9 @@ final class PortfolioHistoryStore: ObservableObject {
                     values.append(StockPricePoint(date: day, close: value))
                     deposits.append(StockPricePoint(date: day, close: netDeposits))
                     performance.append(StockPricePoint(date: day, close: perfIndex))
+                    fxOut.append(StockPricePoint(date: day, close: fxCum))
+                    for (t, c) in tickerCum { tickerSeries[t, default: []].append(StockPricePoint(date: day, close: c)) }
+                    for (t, d) in tickerDivCum { tickerDivSeries[t, default: []].append(StockPricePoint(date: day, close: d)) }
                     previousValue = value
                     previousDeposits = netDeposits
                 } else {
@@ -158,7 +208,16 @@ final class PortfolioHistoryStore: ObservableObject {
         }
 
         missingTickers = missing
-        history = PortfolioHistory(values: values, deposits: deposits, performance: performance, computedAt: Date())
+        var result = PortfolioHistory(values: values, deposits: deposits, performance: performance, computedAt: Date())
+        result.tickerContribution = tickerSeries
+        result.fxEffect = fxOut
+        result.tickerDividends = tickerDivSeries
+        result.finalQuantities = qty
+        result.benchmark = benchmark
+        var rates: [String: [StockPricePoint]] = [:]
+        for (code, series) in fxSeries { rates[CurrencyConverter.normalize(code).major] = series }
+        result.fxRates = rates
+        history = result
         signature = sig
     }
 
@@ -187,7 +246,8 @@ final class PortfolioHistoryStore: ObservableObject {
         for tx in txs where tx.type == .buy || tx.type == .sell {
             held[norm(tx.ticker), default: 0] += tx.type == .buy ? tx.quantity : -tx.quantity
         }
-        var tickers = Set(held.filter { abs($0.value) > 1e-9 }.map { $0.key })
+        let heldNow = Set(vm.positions.map { norm($0.ticker) })
+        var tickers = Set(held.filter { abs($0.value) > 1e-9 }.map { $0.key }).intersection(heldNow)
         for tx in txs where (tx.type == .buy || tx.type == .sell) && tx.date >= windowStart { tickers.insert(norm(tx.ticker)) }
         tickers.remove("")
 

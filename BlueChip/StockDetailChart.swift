@@ -158,6 +158,8 @@ struct StockPriceChart: View {
     var comparisons: [StockComparisonSeries] = []
     var shares: Double? = nil
     var fxRate: Double = 1.0
+    /// false : la série principale est masquée (légende), l'échelle suit alors les comparaisons
+    var showMain: Bool = true
 
     @State private var hoverDate: Date? = nil
     @State private var selection: (start: Date, end: Date)? = nil
@@ -177,7 +179,7 @@ struct StockPriceChart: View {
     private var lineColor: Color { isUp ? .green : .red }
 
     private var yDomain: ClosedRange<Double> {
-        var values = points.map { $0.close }
+        var values = (showMain || scaled.isEmpty) ? points.map { $0.close } : []
         if layers.avgCost, let a = avgCost, a > 0 { values.append(a) }
         for serie in scaled { values.append(contentsOf: serie.points.map { $0.value }) }
         let lo = values.min() ?? 0, hi = values.max() ?? 1
@@ -302,10 +304,12 @@ struct StockPriceChart: View {
             AreaMark(x: .value("Date", p.date), yStart: .value("Min", yDomain.lowerBound), yEnd: .value("Price", p.close))
                 .foregroundStyle(LinearGradient(colors: [lineColor.opacity(0.25), lineColor.opacity(0.0)], startPoint: .top, endPoint: .bottom))
                 .interpolationMethod(.linear)
+                .opacity(showMain ? 1 : 0)
             LineMark(x: .value("Date", p.date), y: .value("Price", p.close), series: .value("Series", "Price"))
                 .foregroundStyle(lineColor)
                 .lineStyle(StrokeStyle(lineWidth: 1.8))
                 .interpolationMethod(.linear)
+                .opacity(showMain ? 1 : 0)
         }
     }
 

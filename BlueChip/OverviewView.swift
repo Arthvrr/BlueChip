@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import SwiftData
 import Charts
 
@@ -74,6 +75,8 @@ struct OverviewView: View {
                     OverviewUpcomingCard(viewModel: viewModel, privacyMode: privacyMode)
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                OverviewPeriodAnalysisCard(viewModel: viewModel, history: historyStore.history, privacyMode: privacyMode)
+                OverviewMonthlyReturnsCard(history: historyStore.history, privacyMode: privacyMode)
                 OverviewHealthCard(viewModel: viewModel, journals: journals, privacyMode: privacyMode, onOpenTab: onOpenTab)
                 OverviewCopilotChat(viewModel: viewModel, journals: journals)
             }
@@ -225,11 +228,9 @@ struct OverviewChartCard: View {
     @State private var showZoom = false
     @AppStorage("overview_range") private var rangeRaw: String = StockChartRange.y1.rawValue
     @AppStorage("overview_mode") private var modeRaw: String = OverviewChartMode.value.rawValue
-    @State private var compareSymbols: [String] = []
-    @State private var hiddenCompare: Set<String> = []
+    /// Réglages partagés avec la vue zoomée (dates Custom, indices comparés, séries masquées)
+    @ObservedObject private var settings = OverviewChartSettings.shared
     @State private var comparisons: [StockComparisonSeries] = []
-    @State private var customStart = Calendar.current.date(byAdding: .year, value: -1, to: Date()) ?? Date()
-    @State private var customEnd = Date()
 
     static let ranges: [StockChartRange] = [.d1, .w1, .m1, .m3, .ytd, .y1, .y3, .y5, .all, .custom]
 
@@ -245,7 +246,7 @@ struct OverviewChartCard: View {
         case .y1: return cal.date(byAdding: .year, value: -1, to: now)
         case .y3: return cal.date(byAdding: .year, value: -3, to: now)
         case .y5: return cal.date(byAdding: .year, value: -5, to: now)
-        case .custom: return min(customStart, customEnd)
+        case .custom: return min(settings.customStart, settings.customEnd)
         default: return nil
         }
     }
@@ -253,7 +254,7 @@ struct OverviewChartCard: View {
     private func filtered(_ series: [StockPricePoint]) -> [StockPricePoint] {
         var s = series
         if let start = rangeStart { s = s.filter { $0.date >= start } }
-        if range == .custom { let end = max(customStart, customEnd).addingTimeInterval(86_400); s = s.filter { $0.date <= end } }
+        if range == .custom { let end = max(settings.customStart, settings.customEnd).addingTimeInterval(86_400); s = s.filter { $0.date <= end } }
         return s
     }
 
@@ -284,10 +285,10 @@ struct OverviewChartCard: View {
     }
 
     private var selectedBenchmarks: [StockBenchmark] {
-        StockBenchmark.all.filter { compareSymbols.contains($0.symbol) }
+        StockBenchmark.all.filter { settings.compareSymbols.contains($0.symbol) }
     }
 
-    private var compareKey: String { "\(rangeRaw)|\(compareSymbols.joined(separator: ","))|\(chartPoints.first?.date.timeIntervalSince1970 ?? 0)" }
+    private var compareKey: String { "\(rangeRaw)|\(settings.compareSymbols.joined(separator: ","))|\(chartPoints.first?.date.timeIntervalSince1970 ?? 0)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -312,8 +313,8 @@ struct OverviewChartCard: View {
             }
             if range == .custom {
                 HStack(spacing: 10) {
-                    DatePicker("From", selection: $customStart, in: ...Date(), displayedComponents: .date)
-                    DatePicker("To", selection: $customEnd, in: ...Date(), displayedComponents: .date)
+                    DatePicker("From", selection: $settings.customStart, in: ...Date(), displayedComponents: .date)
+                    DatePicker("To", selection: $settings.customEnd, in: ...Date(), displayedComponents: .date)
                     Spacer()
                 }
                 .datePickerStyle(.field).font(.callout)
@@ -324,7 +325,8 @@ struct OverviewChartCard: View {
                                     preferredCurrency: viewModel.preferredCurrency, trades: [], dividends: [], events: [],
                                     avgCost: nil, layers: StockChartLayers(trades: false, avgCost: false, dividends: false, events: false),
                                     privacyMode: privacyMode,
-                                    comparisons: comparisons.filter { !hiddenCompare.contains($0.id) })
+                                    comparisons: comparisons.filter { !settings.hiddenCompare.contains($0.id) },
+                                    showMain: !settings.hidePortfolio || comparisons.allSatisfy { settings.hiddenCompare.contains($0.id) })
                         .blur(radius: privacyMode ? 10 : 0)
                 } else if !loading {
                     VStack(spacing: 6) {
@@ -413,19 +415,19 @@ struct OverviewChartCard: View {
         Menu {
             ForEach(StockBenchmark.all) { b in
                 Toggle(b.name, isOn: Binding(
-                    get: { compareSymbols.contains(b.symbol) },
+                    get: { settings.compareSymbols.contains(b.symbol) },
                     set: { on in
-                        compareSymbols.removeAll { $0 == b.symbol }
-                        if on { compareSymbols.append(b.symbol) } else { hiddenCompare.remove(b.symbol) }
+                        settings.compareSymbols.removeAll { $0 == b.symbol }
+                        if on { settings.compareSymbols.append(b.symbol) } else { settings.hiddenCompare.remove(b.symbol) }
                         if on && mode == .value { modeRaw = OverviewChartMode.performance.rawValue }
                     }))
             }
-            if !compareSymbols.isEmpty {
+            if !settings.compareSymbols.isEmpty {
                 Divider()
-                Button("Clear comparison") { compareSymbols = []; hiddenCompare = [] }
+                Button("Clear comparison") { settings.compareSymbols = []; settings.hiddenCompare = []; settings.hidePortfolio = false }
             }
         } label: {
-            Label(compareSymbols.isEmpty ? "Compare" : "Compare (\(compareSymbols.count))", systemImage: "chart.line.uptrend.xyaxis")
+            Label(settings.compareSymbols.isEmpty ? "Compare" : "Compare (\(settings.compareSymbols.count))", systemImage: "chart.line.uptrend.xyaxis")
         }
         .menuStyle(.borderlessButton).fixedSize()
         .help("Compare with market indices. The chart switches to Performance so deposits don't distort the comparison.")
@@ -439,12 +441,30 @@ struct OverviewChartCard: View {
                 Label("No Yahoo prices for \(store.missingTickers.joined(separator: ", "))", systemImage: "exclamationmark.triangle")
                     .font(.caption2).foregroundColor(.orange).lineLimit(1)
             }
+            if !scaled.isEmpty {
+                // Portefeuille : cliquable comme les autres séries (au moins une série reste visible)
+                let hiddenP = settings.hidePortfolio
+                Button { settings.hidePortfolio.toggle() } label: {
+                    HStack(spacing: 4) {
+                        Circle().fill(hiddenP ? Color.gray.opacity(0.4) : Color.green).frame(width: 8, height: 8)
+                        Text("Your portfolio").font(.caption)
+                        if let t = twr {
+                            Text(hzPct(t, signed: true)).font(.caption.monospacedDigit()).foregroundColor(t >= 0 ? .green : .red)
+                                .blur(radius: privacyMode ? 4 : 0)
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Color.gray.opacity(hiddenP ? 0.05 : 0.12), in: Capsule())
+                    .opacity(hiddenP ? 0.5 : 1)
+                }
+                .buttonStyle(.plain)
+            }
             ForEach(scaled) { serie in
                 if let f = serie.points.first, let l = serie.points.last, f.index > 0 {
                     let c = l.index / f.index - 1
-                    let hidden = hiddenCompare.contains(serie.id)
+                    let hidden = settings.hiddenCompare.contains(serie.id)
                     Button {
-                        if hidden { hiddenCompare.remove(serie.id) } else { hiddenCompare.insert(serie.id) }
+                        if hidden { settings.hiddenCompare.remove(serie.id) } else { settings.hiddenCompare.insert(serie.id) }
                     } label: {
                         HStack(spacing: 4) {
                             Circle().fill(hidden ? Color.gray.opacity(0.4) : serie.benchmark.color).frame(width: 8, height: 8)
@@ -488,6 +508,17 @@ struct OverviewChartCard: View {
         }
         comparisons = result
     }
+}
+
+// MARK: - Réglages partagés (carte + zoom)
+
+final class OverviewChartSettings: ObservableObject {
+    static let shared = OverviewChartSettings()
+    @Published var compareSymbols: [String] = []
+    @Published var hiddenCompare: Set<String> = []
+    @Published var hidePortfolio = false
+    @Published var customStart = Calendar.current.date(byAdding: .year, value: -1, to: Date()) ?? Date()
+    @Published var customEnd = Date()
 }
 
 // MARK: - Zoom de la courbe

@@ -49,6 +49,15 @@ struct TutorialView: View {
                 **Next 30 Days**
                 Upcoming events from your Calendar (earnings, dividends, annual results…) with a countdown, plus the net dividends expected this month.
 
+                **Period Analysis**
+                Pick a period (1M to ALL) at the top right of the block. Three panels then analyse it:
+                • **Contributors:** which positions made or lost you the most money, in \(sym), from price gains whether realized or not (dividends are not included, as they are tracked by month in the Dividends page). Positions you sold appear in grey.
+                • **Risk:** volatility (how much the portfolio swings in a year), deepest drop, Sharpe ratio (return for each unit of risk), beta and correlation with the S&P 500, best and worst days. Each line has a simple label (Low / Medium / High…), hover it for an explanation.
+                • **Currency Effect:** how much of your result comes from exchange rates rather than from the stocks themselves, how each currency moved, and how much of your portfolio is exposed to it.
+
+                **Monthly Returns**
+                A heatmap of your time-weighted return for every month and every year: green months are gains, red months are losses, the stronger the color the bigger the move. The **Avg** row shows your average return for each calendar month.
+
                 **Portfolio Health**
                 Four scores, each with its details. Click a block to open the matching page.
                 • **Diversification:** how spread out your money is (largest position, top 3, sectors, countries, "effective" number of positions).
