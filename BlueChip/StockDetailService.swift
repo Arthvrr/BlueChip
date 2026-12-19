@@ -26,6 +26,37 @@ final class StockDetailRouter: ObservableObject {
     }
 }
 
+// MARK: - Ticker cliquable (ouvre la fiche Stock Detail)
+
+struct StockDetailLinkModifier: ViewModifier {
+    let ticker: String
+    @State private var hovering = false
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let clean = ticker.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty {
+            content
+        } else {
+            content
+                .underline(hovering)
+                .onHover { inside in
+                    hovering = inside
+                    if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+                }
+                .onTapGesture { StockDetailRouter.shared.open(clean) }
+                .help("Open \(clean) details")
+        }
+    }
+}
+
+extension View {
+    /// Rend un ticker cliquable : un clic ouvre la fiche Stock Detail.
+    func stockDetailLink(_ ticker: String) -> some View {
+        modifier(StockDetailLinkModifier(ticker: ticker))
+    }
+}
+
 // MARK: - Périodes du graphe
 
 enum StockChartRange: String, CaseIterable, Identifiable {

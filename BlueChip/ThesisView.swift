@@ -545,7 +545,7 @@ struct CompanyThesisCard: View {
         HStack(spacing: 14) {
             ThesisCompanyLogo(ticker: thesis.ticker, logoData: logoData)
             VStack(alignment: .leading, spacing: 2) {
-                Text(thesis.ticker).font(.system(size: 20, weight: .bold, design: .rounded))
+                Text(thesis.ticker).font(.system(size: 20, weight: .bold, design: .rounded)).stockDetailLink(thesis.ticker)
                 if !companyName.isEmpty {
                     Text(companyName).font(.callout).foregroundColor(.secondary)
                 }

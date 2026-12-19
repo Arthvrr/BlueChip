@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 
 // =========================================================================
 // STOCK DETAIL : sections Quality (Fundamentals), Valuation et Thesis détaillée
@@ -320,5 +321,119 @@ struct StockThesisSection: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - Historique des résultats (events Calendar "Quarterly Earnings")
+
+struct StockEarningsSection: View {
+    let events: [CalendarEvent]
+
+    private var earnings: [CalendarEvent] {
+        events.filter { $0.type.isResults && ($0.estEPS != nil || $0.actEPS != nil || $0.estRevenue != nil || $0.actRevenue != nil) }
+            .sorted { $0.date < $1.date }
+    }
+
+    private func surprise(_ est: Double?, _ act: Double?) -> Double? {
+        guard let e = est, let a = act, e != 0 else { return nil }
+        return (a - e) / abs(e)
+    }
+
+    private var beats: (beat: Int, total: Int) {
+        let reported = earnings.compactMap { surprise($0.estEPS, $0.actEPS) }
+        return (reported.filter { $0 >= 0 }.count, reported.count)
+    }
+
+    private func quarterLabel(_ e: CalendarEvent) -> String {
+        let d = e.date
+        let cal = Calendar.current
+        if e.type == .annualResults { return "FY \(cal.component(.year, from: d) % 100)" }
+        let q = (cal.component(.month, from: d) - 1) / 3 + 1
+        return "Q\(q) \(cal.component(.year, from: d) % 100)"
+    }
+
+    private func eps(_ v: Double?) -> String { v.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "—" }
+    private func revenue(_ v: Double?) -> String { v.map { $0.formatted(.currency(code: "USD").notation(.compactName).precision(.fractionLength(2))) } ?? "—" }
+
+    var body: some View {
+        if !earnings.isEmpty {
+            StockDetailSectionCard(title: "Earnings History", icon: "chart.bar.doc.horizontal", color: .blue) {
+                if beats.total > 0 {
+                    HStack(spacing: 8) {
+                        stockStatusChip("EPS beat \(beats.beat)/\(beats.total)", beats.beat * 2 >= beats.total ? .green : .orange)
+                        Text("From your Calendar earnings and annual results events").font(.caption).foregroundColor(.secondary)
+                        Spacer()
+                    }
+                }
+                if earnings.contains(where: { $0.estEPS != nil || $0.actEPS != nil }) { epsChart }
+                table
+            }
+        }
+    }
+
+    private var epsChart: some View {
+        Chart {
+            ForEach(earnings) { e in
+                if let est = e.estEPS {
+                    PointMark(x: .value("Quarter", quarterLabel(e)), y: .value("EPS", est))
+                        .symbol(.circle).symbolSize(90)
+                        .foregroundStyle(Color.gray.opacity(0.45))
+                }
+                if let act = e.actEPS {
+                    PointMark(x: .value("Quarter", quarterLabel(e)), y: .value("EPS", act))
+                        .symbolSize(90)
+                        .foregroundStyle((surprise(e.estEPS, act) ?? 0) >= 0 ? Color.green : Color.red)
+                }
+            }
+        }
+        .chartYAxis { AxisMarks(position: .leading) }
+        .frame(height: 150)
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 10) {
+                HStack(spacing: 4) { Circle().fill(Color.gray.opacity(0.45)).frame(width: 8, height: 8); Text("Estimated EPS") }
+                HStack(spacing: 4) { Circle().fill(Color.green).frame(width: 8, height: 8); Text("Actual (beat)") }
+                HStack(spacing: 4) { Circle().fill(Color.red).frame(width: 8, height: 8); Text("Actual (miss)") }
+            }
+            .font(.caption2).foregroundColor(.secondary)
+        }
+    }
+
+    private var table: some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
+            GridRow {
+                Text("Date"); Text("EPS est.").gridColumnAlignment(.trailing); Text("EPS act.").gridColumnAlignment(.trailing)
+                Text("Surprise").gridColumnAlignment(.trailing); Text("Revenue est.").gridColumnAlignment(.trailing)
+                Text("Revenue act.").gridColumnAlignment(.trailing); Text("Surprise").gridColumnAlignment(.trailing); Text("")
+            }
+            .font(.caption.bold()).foregroundColor(.secondary)
+            Divider()
+            ForEach(earnings.reversed()) { e in
+                let epsS = surprise(e.estEPS, e.actEPS)
+                let revS = surprise(e.estRevenue, e.actRevenue)
+                GridRow {
+                    Text(e.date.formatted(date: .abbreviated, time: .omitted) + (e.type == .annualResults ? " (FY)" : "")).monospacedDigit()
+                    Text(eps(e.estEPS)).monospacedDigit().foregroundColor(.secondary)
+                    Text(eps(e.actEPS)).monospacedDigit().fontWeight(.semibold)
+                    surpriseText(epsS)
+                    Text(revenue(e.estRevenue)).monospacedDigit().foregroundColor(.secondary)
+                    Text(revenue(e.actRevenue)).monospacedDigit().fontWeight(.semibold)
+                    surpriseText(revS)
+                    if e.actEPS == nil && e.actRevenue == nil {
+                        stockStatusChip(e.date >= Date() ? "Upcoming" : "Not reported", .gray)
+                    } else if let s = epsS ?? revS {
+                        stockStatusChip(s >= 0 ? "Beat" : "Miss", s >= 0 ? .green : .red)
+                    } else {
+                        Text("")
+                    }
+                }
+                .font(.callout)
+            }
+        }
+    }
+
+    private func surpriseText(_ v: Double?) -> some View {
+        Text(v.map { hzPct($0, signed: true) } ?? "—")
+            .monospacedDigit()
+            .foregroundColor(v == nil ? .secondary : (v! >= 0 ? .green : .red))
     }
 }

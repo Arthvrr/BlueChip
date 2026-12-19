@@ -782,7 +782,7 @@ struct CompositionTabView: View {
                                     }
                                     
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(position.ticker).font(.system(.body, design: .monospaced)).fontWeight(.bold)
+                                        Text(position.ticker).font(.system(.body, design: .monospaced)).fontWeight(.bold).stockDetailLink(position.ticker)
                                         if !position.companyName.isEmpty {
                                             Text(position.companyName).font(.system(size: 9)).foregroundColor(.secondary).lineLimit(1)
                                         }

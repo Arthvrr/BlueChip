@@ -468,7 +468,7 @@ struct UpcomingEventsSummarySection: View {
                                 .frame(width: 100, alignment: .leading)
                             
                             HStack(spacing: 6) {
-                                Text(event.ticker)
+                                Text(event.ticker).stockDetailLink(event.ticker)
                                     .font(.subheadline)
                                     .fontWeight(.bold)
                                 
@@ -785,7 +785,7 @@ struct EventDetailSheet: View {
                 }
                 
                 // --- SECTION EARNINGS & DELTAS ---
-                if event.type.rawValue.lowercased().contains("earning") && (event.estRevenue != nil || event.estEPS != nil) {
+                if event.type.isResults && (event.estRevenue != nil || event.estEPS != nil) {
                     GroupBox("Earnings Estimates vs Actuals") {
                         VStack(spacing: 12) {
                             if event.estRevenue != nil || event.actRevenue != nil {
@@ -873,14 +873,14 @@ struct EventDetailSheet: View {
             VStack(alignment: .trailing) {
                 Text("Est.").font(.caption2).foregroundColor(.secondary)
                 if let e = est {
-                    Text(isCurrency ? e.formatted(.currency(code: "USD").notation(.compactName)) : e.formatted())
+                    Text(isCurrency ? e.formatted(.currency(code: "USD").notation(.compactName).precision(.fractionLength(2))) : e.formatted(.number.precision(.fractionLength(2))))
                 } else { Text("-") }
             }.frame(maxWidth: .infinity, alignment: .trailing)
             
             VStack(alignment: .trailing) {
                 Text("Act.").font(.caption2).foregroundColor(.secondary)
                 if let a = act {
-                    Text(isCurrency ? a.formatted(.currency(code: "USD").notation(.compactName)) : a.formatted()).fontWeight(.bold)
+                    Text(isCurrency ? a.formatted(.currency(code: "USD").notation(.compactName).precision(.fractionLength(2))) : a.formatted(.number.precision(.fractionLength(2)))).fontWeight(.bold)
                 } else { Text("-").fontWeight(.bold) }
             }.frame(maxWidth: .infinity, alignment: .trailing)
             
@@ -992,7 +992,7 @@ struct AddEditEventSheet: View {
         return Array(Set(pTickers + wTickers)).sorted()
     }
     
-    private var isEarningsType: Bool { type.rawValue.lowercased().contains("earning") }
+    private var isEarningsType: Bool { type.isResults }
     
     /// Pour un event "Quarterly Earnings", reprend le lien Investor Relations enregistré sur la position du ticker.
     /// Ne remplace jamais un lien saisi à la main ; un lien pré-rempli suit le changement de ticker.
@@ -1095,7 +1095,7 @@ struct AddEditEventSheet: View {
                     }
                     
                     // --- SECTION 2 : EARNINGS DATA ---
-                    if type.rawValue.lowercased().contains("earning") {
+                    if type.isResults {
                         GroupBox("Earnings Data & Webcast") {
                             VStack(alignment: .leading, spacing: 16) {
                                 
@@ -1258,7 +1258,7 @@ struct AddEditEventSheet: View {
             evt.hasTime = hasTime; evt.urlLink = urlLink; evt.estRevenue = estRevenue; evt.estEPS = estEPS
             if isFutureEvent { evt.actRevenue = nil; evt.actEPS = nil } else { evt.actRevenue = actRevenue; evt.actEPS = actEPS }
             
-            if type.rawValue.lowercased().contains("earning") && !urlLink.isEmpty {
+            if type.isResults && !urlLink.isEmpty {
                 if let idx = viewModel.positions.firstIndex(where: { $0.ticker == safeTicker }) { viewModel.positions[idx].investorRelationsURL = urlLink }
             }
             targetEvent = evt
@@ -1268,7 +1268,7 @@ struct AddEditEventSheet: View {
             newEvent.hasTime = hasTime; newEvent.urlLink = urlLink; newEvent.estRevenue = estRevenue; newEvent.estEPS = estEPS
             if !isFutureEvent { newEvent.actRevenue = actRevenue; newEvent.actEPS = actEPS }
             
-            if type.rawValue.lowercased().contains("earning") && !urlLink.isEmpty {
+            if type.isResults && !urlLink.isEmpty {
                 if let idx = viewModel.positions.firstIndex(where: { $0.ticker == safeTicker }) { viewModel.positions[idx].investorRelationsURL = urlLink }
             }
             context.insert(newEvent)

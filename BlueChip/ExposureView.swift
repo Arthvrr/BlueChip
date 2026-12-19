@@ -338,7 +338,7 @@ struct ExposureView: View {
                                             let totalKnown = exposures.reduce(0) { $0 + $1.percentage }
                                             
                                             HStack(spacing: 12) {
-                                                Text(pos.ticker).fontWeight(.bold).frame(width: 80, alignment: .leading)
+                                                Text(pos.ticker).fontWeight(.bold).frame(width: 80, alignment: .leading).stockDetailLink(pos.ticker)
                                                 
                                                 HStack {
                                                     ProgressView(value: min(totalKnown, 100.0), total: 100.0)

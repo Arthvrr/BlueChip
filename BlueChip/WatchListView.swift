@@ -380,7 +380,7 @@ struct WatchListTableSection: View {
                             
                             HStack(spacing: 8) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.ticker).fontWeight(.bold)
+                                    Text(item.ticker).fontWeight(.bold).stockDetailLink(item.ticker)
                                     if !item.note.isEmpty { Text(item.note).font(.caption2).foregroundColor(.secondary).lineLimit(1) }
                                 }.frame(width: 70, alignment: .leading)
                                 

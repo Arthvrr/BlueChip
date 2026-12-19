@@ -26,6 +26,7 @@ enum DividendGoalType: String, Codable, CaseIterable {
 
 enum CalendarEventType: String, Codable, CaseIterable {
     case earnings = "Quarterly Earnings"
+    case annualResults = "Annual Results"
     case dividend = "Dividend Payment"
     case exDividend = "Ex-Dividend Date"
     case stockSplit = "Stock Split"
@@ -39,6 +40,7 @@ enum CalendarEventType: String, Codable, CaseIterable {
     var color: Color {
         switch self {
         case .earnings: return .blue
+        case .annualResults: return .cyan
         case .dividend: return .green
         case .exDividend: return .mint
         case .stockSplit: return .purple
@@ -50,6 +52,9 @@ enum CalendarEventType: String, Codable, CaseIterable {
         case .anniversary: return .pink
         }
     }
+
+    /// Publication de résultats (trimestriels ou annuels) : champs EPS / chiffre d'affaires
+    var isResults: Bool { self == .earnings || self == .annualResults }
 }
 
 enum TransactionType: String, Codable, CaseIterable {

@@ -444,7 +444,7 @@ struct CurrentPortfolioTable: View {
     
     var body: some View {
         Table(positions) {
-            TableColumn("Ticker") { pos in Text(pos.ticker).fontWeight(.bold) }
+            TableColumn("Ticker") { pos in Text(pos.ticker).fontWeight(.bold).stockDetailLink(pos.ticker) }
             TableColumn("Qty") { pos in Text(pos.quantity.formatted()).blur(radius: privacyMode ? 6 : 0) }
             TableColumn("Avg Cost") { pos in Text(pos.averageCost.formatted(.currency(code: pos.currency))).foregroundColor(.secondary).blur(radius: privacyMode ? 6 : 0) }
             TableColumn("Weight") { pos in

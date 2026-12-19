@@ -433,7 +433,7 @@ struct TransactionRowView: View {
             .cornerRadius(8)
             .frame(width: 100, alignment: .center)
 
-            Text(tx.ticker.isEmpty ? "—" : tx.ticker)
+            Text(tx.ticker.isEmpty ? "—" : tx.ticker).stockDetailLink(tx.ticker)
                 .font(.system(size: 13, weight: .bold))
                 .frame(width: 80, alignment: .center)
 

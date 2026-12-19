@@ -429,7 +429,19 @@ struct GlobalSearchView: View {
             }
         }
         
-        return results
+        // Fiches action (position, watchlist, ancienne position) en tête quand le ticker correspond à la saisie
+        let query = searchText.trimmingCharacters(in: .whitespaces).uppercased()
+        func rank(_ r: SearchResult) -> Int {
+            let isStock = r.subtitle.hasPrefix("Position") || r.subtitle.hasPrefix("Watchlist") || r.subtitle.hasPrefix("Past Position")
+            guard isStock else { return 3 }
+            let t = r.title.uppercased()
+            if t == query { return 0 }
+            if t.hasPrefix(query) { return 1 }
+            return 2
+        }
+        return results.enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .map { $0.element }
     }
 
     // --- FONCTIONS DE NAVIGATION CLAVIER ---

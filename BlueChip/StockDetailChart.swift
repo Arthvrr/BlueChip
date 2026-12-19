@@ -63,7 +63,14 @@ func stockPriceText(_ v: Double, _ code: String, decimals: Int = 2) -> String {
 struct StockBenchmark: Identifiable, Hashable {
     let symbol: String
     let name: String
+    var customColor: Color? = nil
     var id: String { symbol }
+
+    /// Ticker libre ajouté par l'utilisateur (ex : MSFT)
+    static func custom(_ symbol: String, index: Int) -> StockBenchmark {
+        let palette: [Color] = [.orange, .cyan, .mint, .yellow, .pink, .indigo]
+        return StockBenchmark(symbol: symbol, name: symbol, customColor: palette[index % palette.count])
+    }
 
     static let all: [StockBenchmark] = [
         StockBenchmark(symbol: "^GSPC", name: "S&P 500"),
@@ -76,6 +83,7 @@ struct StockBenchmark: Identifiable, Hashable {
     ]
 
     var color: Color {
+        if let customColor { return customColor }
         switch symbol {
         case "^GSPC": return .blue
         case "^NDX": return .purple

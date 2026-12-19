@@ -1573,7 +1573,7 @@ struct DividendsThisMonthSection: View {
                                             HStack(spacing: 6) {
                                                 Circle().fill(viewModel.color(for: pos.ticker)).frame(width: 8, height: 8)
                                                 // Tickers longs (ex: GOOGL, BRK.B, MC.PA) sur une seule ligne
-                                                Text(pos.ticker).fontWeight(.bold)
+                                                Text(pos.ticker).fontWeight(.bold).stockDetailLink(pos.ticker)
                                                     .lineLimit(1)
                                                     .minimumScaleFactor(0.8)
                                                     .help(pos.ticker)

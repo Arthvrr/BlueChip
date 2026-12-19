@@ -24,8 +24,11 @@ struct StockDetailView: View {
     @State private var loadFailed = false
     @State private var fxRate: Double? = nil
     @State private var layers = StockChartLayers()
-    @AppStorage("stockDetail_compare") private var compareRaw: String = ""
+    @State private var compareRaw: String = ""          // propre à chaque ouverture de fiche
+    @State private var hiddenCompare: Set<String> = []  // séries masquées via la légende
     @State private var comparisons: [StockComparisonSeries] = []
+    @State private var showCompareField = false
+    @State private var compareInput = ""
 
     @State private var customStart: Date = Calendar.current.date(byAdding: .year, value: -1, to: Date()) ?? Date()
     @State private var customEnd: Date = Date()
@@ -141,6 +144,7 @@ struct StockDetailView: View {
                         }
                     }
                     if let j = journal { StockThesisSection(journal: j, privacyMode: privacyMode) }
+                    StockEarningsSection(events: tickerEvents)
                     StockEventsSection(events: tickerEvents)
                     StockTransactionsSection(transactions: tickerTransactions, currencyCode: viewModel.preferredCurrency, privacyMode: privacyMode)
                 }
@@ -238,6 +242,9 @@ struct StockDetailView: View {
                     Text(hzPct(c, signed: true))
                         .font(.headline.monospacedDigit())
                         .foregroundColor(c >= 0 ? .green : .red)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .layoutPriority(2)
                         .help("Price change over the selected period")
                 }
             }
@@ -250,7 +257,8 @@ struct StockDetailView: View {
                                     preferredCurrency: viewModel.preferredCurrency,
                                     trades: tradeMarkers, dividends: dividendMarkers, events: eventMarkers,
                                     avgCost: position?.averageCost, layers: layers, privacyMode: privacyMode,
-                                    comparisons: comparisons, shares: position?.quantity, fxRate: rate)
+                                    comparisons: comparisons.filter { !hiddenCompare.contains($0.id) },
+                                    shares: position?.quantity, fxRate: rate)
                 } else if !isLoading {
                     VStack(spacing: 6) {
                         Image(systemName: loadFailed ? "exclamationmark.triangle" : "chart.xyaxis.line").font(.title)
@@ -315,6 +323,29 @@ struct StockDetailView: View {
 
     private var compareSymbols: [String] { compareRaw.split(separator: ",").map(String.init) }
 
+    /// Indices cochés + tickers libres, dans l'ordre d'ajout
+    private var selectedBenchmarks: [StockBenchmark] {
+        var customIndex = 0
+        return compareSymbols.compactMap { sym in
+            if let known = StockBenchmark.all.first(where: { $0.symbol == sym }) { return known }
+            guard sym != ticker else { return nil }
+            defer { customIndex += 1 }
+            return StockBenchmark.custom(sym, index: customIndex)
+        }
+    }
+
+    private var customBenchmarks: [StockBenchmark] {
+        selectedBenchmarks.filter { b in !StockBenchmark.all.contains(where: { $0.symbol == b.symbol }) }
+    }
+
+    private func addCompareTicker() {
+        let sym = compareInput.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        compareInput = ""
+        showCompareField = false
+        guard !sym.isEmpty, sym != ticker, !compareSymbols.contains(sym) else { return }
+        compareRaw = (compareSymbols + [sym]).joined(separator: ",")
+    }
+
     private func compareBinding(_ b: StockBenchmark) -> Binding<Bool> {
         Binding(
             get: { compareSymbols.contains(b.symbol) },
@@ -322,13 +353,22 @@ struct StockDetailView: View {
                 var set = compareSymbols.filter { $0 != b.symbol }
                 if on { set.append(b.symbol) }
                 compareRaw = set.joined(separator: ",")
+                if !on { hiddenCompare.remove(b.symbol) }
             })
     }
 
     private var compareMenu: some View {
         Menu {
-            ForEach(StockBenchmark.all) { b in
-                Toggle(b.name, isOn: compareBinding(b))
+            Section("Indices") {
+                ForEach(StockBenchmark.all) { b in
+                    Toggle(b.name, isOn: compareBinding(b))
+                }
+            }
+            Section("Tickers") {
+                ForEach(customBenchmarks) { b in
+                    Toggle(b.name, isOn: compareBinding(b))
+                }
+                Button("Add a ticker…") { showCompareField = true }
             }
             if !compareSymbols.isEmpty {
                 Divider()
@@ -339,7 +379,19 @@ struct StockDetailView: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Compare with market indices (rebased to the stock price at the start of the period)")
+        .help("Compare with market indices or any ticker (rebased to the stock price at the start of the period)")
+        .popover(isPresented: $showCompareField, arrowEdge: .bottom) {
+            HStack(spacing: 8) {
+                TextField("Ticker (e.g. MSFT, MC.PA)", text: $compareInput)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 200)
+                    .onSubmit { addCompareTicker() }
+                Button("Compare") { addCompareTicker() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(compareInput.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .padding(12)
+        }
     }
 
     private var comparisonLegend: some View {
@@ -355,14 +407,24 @@ struct StockDetailView: View {
             ForEach(scaledSeries) { serie in
                 if let first = serie.points.first, let last = serie.points.last, first.index > 0 {
                     let c = last.index / first.index - 1
-                    HStack(spacing: 4) {
-                        Circle().fill(serie.benchmark.color).frame(width: 8, height: 8)
-                        Text(serie.benchmark.name).font(.caption)
-                        Text(hzPct(c, signed: true)).font(.caption.monospacedDigit()).foregroundColor(c >= 0 ? .green : .red)
-                        Text("(\(ticker) \(hzPct(stockChange - c, signed: true)))")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundColor(stockChange - c >= 0 ? .green : .red)
+                    let hidden = hiddenCompare.contains(serie.id)
+                    Button {
+                        if hidden { hiddenCompare.remove(serie.id) } else { hiddenCompare.insert(serie.id) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Circle().fill(hidden ? Color.gray.opacity(0.4) : serie.benchmark.color).frame(width: 8, height: 8)
+                            Text(serie.benchmark.name).font(.caption)
+                            Text(hzPct(c, signed: true)).font(.caption.monospacedDigit()).foregroundColor(c >= 0 ? .green : .red)
+                            Text("(\(ticker) \(hzPct(stockChange - c, signed: true)))")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundColor(stockChange - c >= 0 ? .green : .red)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Color.gray.opacity(hidden ? 0.05 : 0.12), in: Capsule())
+                        .opacity(hidden ? 0.5 : 1)
                     }
+                    .buttonStyle(.plain)
+                    .help(hidden ? "Show on the chart" : "Hide from the chart")
                 }
             }
             Spacer()
@@ -370,7 +432,7 @@ struct StockDetailView: View {
     }
 
     private func loadComparisons() async {
-        let selected = StockBenchmark.all.filter { compareSymbols.contains($0.symbol) }
+        let selected = selectedBenchmarks
         guard !selected.isEmpty else { comparisons = []; return }
         let c = appliedCustom ?? (min(customStart, customEnd)...max(customStart, customEnd))
         let q = range.query(customStart: c.lowerBound, customEnd: c.upperBound)

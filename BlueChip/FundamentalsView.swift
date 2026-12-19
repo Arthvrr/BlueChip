@@ -467,7 +467,7 @@ struct FundamentalsSpreadsheetSection: View {
                         
                         ForEach(viewModel.positions) { pos in
                             HStack(spacing: 0) {
-                                Text(pos.ticker).font(.subheadline).fontWeight(.bold).frame(width: colWidthInfo, height: rowHeight)
+                                Text(pos.ticker).font(.subheadline).fontWeight(.bold).frame(width: colWidthInfo, height: rowHeight).stockDetailLink(pos.ticker)
                                     .background(Color(NSColor.windowBackgroundColor)).border(Color.gray.opacity(0.2), width: 0.5)
                                 
                                 Text(getTotalScore(pos).formatted(.number.precision(.fractionLength(1))))
