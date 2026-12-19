@@ -113,7 +113,7 @@ final class MenuBarController: NSObject {
         guard let button = statusItem.button else { return }
         let image = NSImage(named: "MenuBarIcon")
         image?.isTemplate = true
-        image?.size = NSSize(width: 18, height: 18)
+        image?.size = NSSize(width: 22, height: 22) // taille d'origine (celle du MenuBarExtra)
         button.image = image
         button.toolTip = "BlueChip"
         button.target = self
@@ -185,6 +185,9 @@ final class MenuBarController: NSObject {
             windowsHiddenForPanel.append(contentsOf: reappeared)
         }
         
+        // Courbe du jour + indices (rechargés au plus toutes les 3 minutes)
+        Task { await MenuIntradayStore.shared.refresh(viewModel: viewModel) }
+
         positionPanel()
         panel.orderFrontRegardless()
         panel.makeKey()

@@ -7,6 +7,13 @@ struct MenuBarDashboardView: View {
     @AppStorage("privacyMode") private var privacyMode: Bool = false
     
     @AppStorage("requireAuthOnStartup") private var requireAuthOnStartup: Bool = false
+    @ObservedObject private var intraday = MenuIntradayStore.shared
+
+    /// Fuseau des réglages (offset UTC ou identifiant)
+    private var userTimeZone: TimeZone {
+        if let offset = Int(viewModel.userTimeZoneIdentifier) { return TimeZone(secondsFromGMT: offset * 3600) ?? .current }
+        return TimeZone(identifier: viewModel.userTimeZoneIdentifier) ?? .current
+    }
     
     // --- VARIABLES CALCULÉES ---
     let currentMonthName: String = {
@@ -128,235 +135,367 @@ struct MenuBarDashboardView: View {
             .padding(.top, 8)
         }
         .frame(width: 320, height: 260)
-        .background(Color(NSColor.windowBackgroundColor))
     }
     
     // =====================================================================
     // MARK: - ÉTAT DÉVERROUILLÉ
     // =====================================================================
+
+    private var currency: String { viewModel.preferredCurrency }
+
+    /// Variation du jour d'une action (devise du titre) à partir de la clôture précédente Yahoo
+    private func dayChange(_ ticker: String, price: Double) -> (value: Double, pct: Double)? {
+        guard let prev = viewModel.previousCloseByTicker[ticker], prev > 0, price > 0 else { return nil }
+        return (price - prev, price / prev - 1)
+    }
+
     @ViewBuilder
     var unlockedDashboard: some View {
         VStack(spacing: 0) {
-            // --- HEADER ---
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Total Portfolio").font(.caption).foregroundColor(.secondary)
-                    Text(privacyMode ? "****" : viewModel.currentTotalCapital.formatted(.currency(code: viewModel.preferredCurrency)))
-                        .font(.headline)
-                        .fontWeight(.bold)
-                    
-                    let roiValue = viewModel.currentTotalCapital - viewModel.manuallyInvested
-                    let roiPercent = viewModel.manuallyInvested > 0 ? (roiValue / viewModel.manuallyInvested) : 0
-                    let isPositive = roiValue >= 0
-                    let sign = isPositive ? "+" : ""
-                    let color = isPositive ? Color.green : Color.red
-                    
-                    HStack(spacing: 4) {
-                        Text(privacyMode ? "****" : "\(sign)\(roiValue.formatted(.currency(code: viewModel.preferredCurrency)))")
-                        Text(privacyMode ? "(***%)" : "(\(sign)\(roiPercent.formatted(.percent.precision(.fractionLength(1)))))")
-                    }
-                    .font(.caption2)
-                    .foregroundColor(privacyMode ? .secondary : color)
-                    .fontWeight(.semibold)
-                    
-                    if let daily = viewModel.dailyChange {
-                        let dailyColor: Color = daily.value >= 0 ? .green : .red
-                        HStack(spacing: 4) {
-                            Image(systemName: daily.value >= 0 ? "arrow.up.right" : "arrow.down.right")
-                            Text(privacyMode ? "Today ***%" : "Today \(daily.percent.formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always()))) (\(daily.value.formatted(.currency(code: viewModel.preferredCurrency).precision(.fractionLength(0)).sign(strategy: .always()))))")
-                        }
-                        .font(.caption2)
-                        .fontWeight(.semibold)
-                        .foregroundColor(privacyMode ? .secondary : dailyColor)
-                    }
-                }
-                
-                Spacer()
-                
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(viewModel.isLoading ? Color.orange : (isMarketOpen ? Color.green : Color.red))
-                        .frame(width: 6, height: 6)
-                        .opacity(viewModel.isLoading ? 0.5 : 1.0)
-                    
-                    Text(viewModel.isLoading ? "Refreshing..." : (isMarketOpen ? "Market Open" : "Market Closed"))
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                }.padding(.trailing, 8)
-                
-                Button(action: { privacyMode.toggle() }) {
-                    Image(systemName: privacyMode ? "eye.slash" : "eye")
-                }
-                .buttonStyle(.plain)
-                .help(privacyMode ? "Show Values" : "Hide Values")
-                .padding(.trailing, 4)
-                
-                Button(action: { Task { await viewModel.refreshPrices() } }) {
-                    Image(systemName: "arrow.clockwise")
-                        .rotationEffect(Angle(degrees: viewModel.isLoading ? 360 : 0))
-                        .animation(viewModel.isLoading ? Animation.linear(duration: 1).repeatForever(autoreverses: false) : .default, value: viewModel.isLoading)
-                }
-                .buttonStyle(.plain)
-                .disabled(viewModel.isLoading)
-                .help("Refresh Market Data")
-            }
-            .padding(12)
-            .background(Color(NSColor.controlBackgroundColor))
-            
-            Divider()
-            
-            // --- CONTENU SCROLLABLE ---
+            menuHeader
+                .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 12)
+
+            Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
+
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 16) {
-                    
-                    let todayEvents = thisMonthEvents.filter { Calendar.current.isDateInToday($0.date) }
-                    if !todayEvents.isEmpty {
-                        VStack(spacing: 6) {
-                            ForEach(todayEvents) { event in
-                                HStack {
-                                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.red)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("TODAY: \(event.ticker)").font(.caption).fontWeight(.bold)
-                                        HStack(spacing: 4) {
-                                            Text(event.type.rawValue)
-                                            if event.hasTime { Text("at \(localTimeFormatter.string(from: event.date))").fontWeight(.bold) }
-                                        }.font(.caption2).opacity(0.8)
-                                    }
-                                    Spacer()
-                                }
-                                .padding(8).background(Color.red.opacity(0.15)).cornerRadius(6).overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.red.opacity(0.4), lineWidth: 1))
-                            }
-                        }
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(spacing: 6) {
+                        MenuIndicesRow(store: intraday, privacyMode: privacyMode)
                     }
-                    
-                    // SECTION 1 : POSITIONS & TARGETS
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Holdings & Targets").font(.subheadline).fontWeight(.bold).foregroundColor(.secondary)
-                        VStack(spacing: 6) {
+                    todayAlerts
+                    if !sortedPositions.isEmpty {
+                        MenuSection(title: "Holdings", icon: "briefcase.fill", trailing: "\(sortedPositions.count)", blurTrailing: privacyMode) {
                             ForEach(sortedPositions) { pos in
-                                HStack {
-                                    Text(pos.ticker).font(.system(.body, design: .monospaced)).fontWeight(.bold)
-                                    Spacer()
-                                    VStack(alignment: .trailing) {
-                                        Text(privacyMode ? "****" : pos.currentPrice.formatted(.currency(code: pos.currency.isEmpty ? "USD" : pos.currency))).font(.subheadline)
-                                        HStack(spacing: 4) {
-                                            Text("Target: \(privacyMode ? "****" : (pos.targetPrice?.formatted() ?? "-"))")
-                                            if let target = pos.targetPrice, target > 0 {
-                                                let gap = ((pos.currentPrice - target) / target) * 100
-                                                let gapColor = gap <= 0 ? Color.green : Color.red
-                                                let sign = gap > 0 ? "+" : ""
-                                                Text(privacyMode ? "(***%)" : "(\(sign)\(gap.formatted(.number.precision(.fractionLength(1))))%)").foregroundColor(privacyMode ? .secondary : gapColor)
-                                            }
-                                        }.font(.caption2).foregroundColor(.secondary)
-                                    }
-                                }
-                                Divider().opacity(0.5)
+                                MenuStockRow(ticker: pos.ticker, logoData: pos.logoData, price: pos.currentPrice,
+                                             currency: pos.currency, target: pos.targetPrice,
+                                             change: dayChange(pos.ticker, price: pos.currentPrice),
+                                             privacyMode: privacyMode,
+                                             onOpen: { openStock(pos.ticker) })
                             }
                         }
                     }
-                    
-                    // SECTION 1.5 : WATCHLIST
                     if !sortedWatchlist.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Watchlist").font(.subheadline).fontWeight(.bold).foregroundColor(.secondary)
-                            VStack(spacing: 6) {
-                                ForEach(sortedWatchlist) { item in
-                                    HStack {
-                                        Text(item.ticker).font(.system(.body, design: .monospaced)).fontWeight(.bold)
-                                        Spacer()
-                                        VStack(alignment: .trailing) {
-                                            Text(privacyMode ? "****" : item.currentPrice.formatted(.currency(code: item.currency.isEmpty ? "USD" : item.currency))).font(.subheadline)
-                                            HStack(spacing: 4) {
-                                                let targetText = item.targetPrice > 0 ? item.targetPrice.formatted() : "-"
-                                                Text("Target: \(privacyMode ? "****" : targetText)")
-                                                if item.targetPrice > 0 {
-                                                    let target = item.targetPrice
-                                                    let gap = ((item.currentPrice - target) / target) * 100
-                                                    let gapColor = gap <= 0 ? Color.green : Color.red
-                                                    let sign = gap > 0 ? "+" : ""
-                                                    Text(privacyMode ? "(***%)" : "(\(sign)\(gap.formatted(.number.precision(.fractionLength(1))))%)").foregroundColor(privacyMode ? .secondary : gapColor)
-                                                }
-                                            }.font(.caption2).foregroundColor(.secondary)
-                                        }
-                                    }
-                                    Divider().opacity(0.5)
-                                }
+                        MenuSection(title: "Watchlist", icon: "eye.fill", trailing: "\(sortedWatchlist.count)", blurTrailing: privacyMode) {
+                            ForEach(sortedWatchlist) { item in
+                                MenuStockRow(ticker: item.ticker, logoData: nil, price: item.currentPrice,
+                                             currency: item.currency, target: item.targetPrice > 0 ? item.targetPrice : nil,
+                                             change: dayChange(item.ticker, price: item.currentPrice),
+                                             privacyMode: privacyMode,
+                                             onOpen: { openStock(item.ticker) })
                             }
                         }
                     }
-                    
-                    // SECTION 2 : DIVIDENDES
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Dividends (\(currentMonthName))").font(.subheadline).fontWeight(.bold).foregroundColor(.secondary)
-                            Spacer()
-                            Text(privacyMode ? "****" : totalDividendsThisMonth.formatted(.currency(code: viewModel.preferredCurrency))).font(.caption).fontWeight(.bold).foregroundColor(privacyMode ? .secondary : .green)
-                        }
-                        if thisMonthDividends.isEmpty {
-                            Text("No dividends expected this month.").font(.caption).foregroundColor(.secondary).italic()
-                        } else {
-                            VStack(spacing: 6) {
-                                ForEach(thisMonthDividends, id: \.ticker) { div in
-                                    HStack {
-                                        Text(div.ticker).font(.caption).fontWeight(.semibold)
-                                        Spacer()
-                                        Text(privacyMode ? "****" : div.amountEUR.formatted(.currency(code: viewModel.preferredCurrency))).font(.caption).foregroundColor(privacyMode ? .secondary : .green)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    
-                    // SECTION 3 : ÉVÉNEMENTS
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Events (\(currentMonthName))").font(.subheadline).fontWeight(.bold).foregroundColor(.secondary)
-                        if thisMonthEvents.isEmpty {
-                            Text("No upcoming events.").font(.caption).foregroundColor(.secondary).italic()
-                        } else {
-                            VStack(spacing: 6) {
-                                ForEach(thisMonthEvents) { event in
-                                    let isPast = event.date < Calendar.current.startOfDay(for: Date())
-                                    HStack {
-                                        Circle().fill(isPast ? Color.gray : event.type.color).frame(width: 6, height: 6)
-                                        if isPast { Text(event.ticker).font(.caption).fontWeight(.bold).strikethrough().foregroundColor(.secondary) }
-                                        else { Text(event.ticker).font(.caption).fontWeight(.bold) }
-                                        Text(event.type.rawValue).font(.caption2).foregroundColor(isPast ? .secondary.opacity(0.5) : .secondary).lineLimit(1)
-                                        Spacer()
-                                        Text(event.date, format: .dateTime.day().month()).font(.caption2).foregroundColor(isPast ? .secondary.opacity(0.5) : .secondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    dividendsSection
+                    eventsSection
                 }
                 .padding(12)
             }
-            
-            Divider()
-            
-            // --- FOOTER PROPRE & CENTRÉ ---
-            Button(action: openMainApp) {
-                HStack {
-                    Spacer()
-                    Text("Open BlueChip Full App")
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                    Spacer()
-                }
-                .padding(.vertical, 8)
-                .contentShape(Rectangle())
+            .onChange(of: viewModel.lastPriceRefresh) { _, _ in
+                Task { await intraday.refresh(viewModel: viewModel, force: true) }
             }
-            .buttonStyle(.plain)
-            .background(Color(NSColor.controlBackgroundColor).opacity(0.5))
-            .onHover { hovering in
-                if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+
+            Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
+            footer
+        }
+        .frame(width: 320, height: 500)
+    }
+
+    // MARK: Header
+
+    private var menuHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("Total Portfolio").font(.system(size: 10, weight: .medium)).foregroundColor(.secondary)
+                Spacer()
+                marketPill
+                MenuIconButton(systemName: privacyMode ? "eye.slash" : "eye", help: privacyMode ? "Show Values" : "Hide Values") {
+                    privacyMode.toggle()
+                }
+                MenuIconButton(systemName: "arrow.clockwise", help: "Refresh Market Data", spinning: viewModel.isLoading) {
+                    Task { await viewModel.refreshPrices() }
+                }
+                .disabled(viewModel.isLoading)
+            }
+
+            Text(viewModel.currentTotalCapital.formatted(.currency(code: currency)))
+                .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                .blur(radius: privacyMode ? 8 : 0)
+
+            let roiValue = viewModel.currentTotalCapital - viewModel.manuallyInvested
+            let roiPercent = viewModel.manuallyInvested > 0 ? roiValue / viewModel.manuallyInvested : 0
+            HStack(spacing: 6) {
+                MenuChip(text: "\(roiValue.formatted(.currency(code: currency).precision(.fractionLength(0)).sign(strategy: .always()))) (\(roiPercent.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always()))))",
+                         icon: "chart.line.uptrend.xyaxis", color: roiValue >= 0 ? .green : .red)
+                if let daily = viewModel.dailyChange {
+                    MenuChip(text: "Today \(daily.percent.formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always()))) (\(daily.value.formatted(.currency(code: currency).precision(.fractionLength(0)).sign(strategy: .always()))))",
+                             icon: daily.value >= 0 ? "arrow.up.right" : "arrow.down.right", color: daily.value >= 0 ? .green : .red)
+                }
+            }
+            .blur(radius: privacyMode ? 6 : 0)
+        }
+    }
+
+    private var marketPill: some View {
+        let color: Color = viewModel.isLoading ? .orange : (isMarketOpen ? .green : .red)
+        return HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(viewModel.isLoading ? "Refreshing…" : (isMarketOpen ? "Market Open" : "Market Closed"))
+                .font(.system(size: 9, weight: .medium))
+                .foregroundColor(.secondary)
+        }
+        .padding(.horizontal, 7).padding(.vertical, 2)
+        .background(Capsule().fill(color.opacity(0.12)))
+    }
+
+    // MARK: Alertes du jour
+
+    @ViewBuilder
+    private var todayAlerts: some View {
+        let todayEvents = thisMonthEvents.filter { Calendar.current.isDateInToday($0.date) }
+        if !todayEvents.isEmpty {
+            VStack(spacing: 6) {
+                ForEach(todayEvents) { event in
+                    HStack(spacing: 10) {
+                        Image(systemName: "bell.badge.fill").foregroundColor(event.type.color)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Today • \(event.ticker)").font(.system(size: 10, weight: .bold))
+                            HStack(spacing: 4) {
+                                Text(event.type.rawValue)
+                                if event.hasTime { Text("at \(localTimeFormatter.string(from: event.date))").fontWeight(.semibold).blur(radius: privacyMode ? 4 : 0) }
+                            }
+                            .font(.system(size: 9)).foregroundColor(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(9)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(event.type.color.opacity(0.14)))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(event.type.color.opacity(0.3), lineWidth: 0.5))
+                }
             }
         }
-        .frame(width: 320, height: 480)
     }
-    
+
+    // MARK: Dividendes
+
+    private var dividendsSection: some View {
+        MenuSection(title: "Dividends • \(currentMonthName)", icon: "banknote.fill",
+                    trailing: totalDividendsThisMonth.formatted(.currency(code: currency)), trailingColor: .green,
+                    blurTrailing: privacyMode) {
+            if thisMonthDividends.isEmpty {
+                Text("No dividends expected this month.").font(.system(size: 10)).foregroundColor(.secondary)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+            } else {
+                ForEach(thisMonthDividends, id: \.ticker) { div in
+                    HStack {
+                        Text(div.ticker).font(.system(size: 10, weight: .semibold, design: .rounded))
+                        Spacer()
+                        Text(div.amountEUR.formatted(.currency(code: currency)))
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            .foregroundColor(.green)
+                            .blur(radius: privacyMode ? 5 : 0)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                }
+            }
+        }
+    }
+
+    // MARK: Events
+
+    private var eventsSection: some View {
+        MenuSection(title: "Events • \(currentMonthName)", icon: "calendar", trailing: thisMonthEvents.isEmpty ? nil : "\(thisMonthEvents.count)", blurTrailing: privacyMode) {
+            if thisMonthEvents.isEmpty {
+                Text("No upcoming events.").font(.system(size: 10)).foregroundColor(.secondary)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+            } else {
+                ForEach(thisMonthEvents) { event in
+                    let isPast = event.date < Calendar.current.startOfDay(for: Date())
+                    HStack(spacing: 8) {
+                        RoundedRectangle(cornerRadius: 1.5).fill(event.type.color).frame(width: 3, height: 16)
+                        Text(event.ticker).font(.system(size: 10, weight: .bold, design: .rounded))
+                            .strikethrough(isPast)
+                        Text(event.type.rawValue).font(.system(size: 9)).foregroundColor(.secondary).lineLimit(1)
+                        Spacer()
+                        Text(event.date, format: .dateTime.day().month()).font(.system(size: 9).monospacedDigit()).foregroundColor(.secondary).blur(radius: privacyMode ? 4 : 0)
+                    }
+                    .opacity(isPast ? 0.45 : 1)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                }
+            }
+        }
+    }
+
+    // MARK: Footer
+
+    private var footer: some View {
+        Button(action: openMainApp) {
+            HStack(spacing: 6) {
+                Image(systemName: "macwindow")
+                Text("Open BlueChip").fontWeight(.semibold)
+                Spacer()
+                Image(systemName: "arrow.up.forward").font(.caption2.bold()).foregroundColor(.secondary)
+            }
+            .font(.system(size: 10))
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(10)
+        .onHover { hovering in
+            if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+        }
+    }
+
+    /// Ouvre l'app complète puis la fiche Stock Detail du ticker
+    private func openStock(_ ticker: String) {
+        openMainApp()
+        StockDetailRouter.shared.open(ticker, delay: 0.4)
+    }
+
     private func openMainApp() {
         // Le panneau est géré par MenuBarController : il se ferme et ré-affiche la fenêtre principale
         NotificationCenter.default.post(name: MenuBarController.openMainAppNotification, object: nil)
+    }
+}
+
+
+// =========================================================================
+// MARK: - COMPOSANTS DU PANNEAU (translucides)
+// =========================================================================
+
+struct MenuSection<Content: View>: View {
+    let title: String
+    let icon: String
+    var trailing: String? = nil
+    var trailingColor: Color = .secondary
+    var blurTrailing: Bool = false
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 8))
+                Text(title.uppercased()).font(.system(size: 9, weight: .semibold)).tracking(0.6)
+                Spacer()
+                if let trailing {
+                    Text(trailing).font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundColor(trailingColor)
+                        .blur(radius: blurTrailing ? 5 : 0)
+                }
+            }
+            .foregroundColor(.secondary)
+            .padding(.horizontal, 4)
+
+            VStack(spacing: 0) { content }
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.05)))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
+        }
+    }
+}
+
+struct MenuStockRow: View {
+    let ticker: String
+    let logoData: Data?
+    let price: Double
+    let currency: String
+    let target: Double?
+    let change: (value: Double, pct: Double)?
+    var privacyMode: Bool = false
+    let onOpen: () -> Void
+
+    @State private var hovering = false
+
+    private var code: String { currency.isEmpty ? "USD" : currency }
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: 10) {
+                logo
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(ticker).font(.system(size: 11, weight: .bold, design: .rounded))
+                    if let t = target, t > 0 {
+                        Text("Target \(stockPriceText(t, code))").font(.system(size: 9)).foregroundColor(.secondary).blur(radius: privacyMode ? 4 : 0)
+                    }
+                }
+                Spacer(minLength: 6)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(price > 0 ? stockPriceText(price, code) : "—")
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .blur(radius: privacyMode ? 5 : 0)
+                    if let c = change {
+                        let color: Color = c.value >= 0 ? .green : .red
+                        Text("\(c.value >= 0 ? "+" : "−")\(abs(c.value).formatted(.number.precision(.fractionLength(2)))) (\(c.pct.formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always()))))")
+                            .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                            .foregroundColor(color)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Capsule().fill(color.opacity(0.13)))
+                            .blur(radius: privacyMode ? 4 : 0)
+                    }
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(hovering ? 0.06 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Open \(ticker) details")
+    }
+
+    @ViewBuilder
+    private var logo: some View {
+        if let data = logoData, let image = NSImage(data: data) {
+            Image(nsImage: image).resizable().scaledToFit().padding(2)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Color.white.opacity(0.9)))
+                .clipShape(Circle())
+        } else {
+            Text(String(ticker.prefix(1)))
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .foregroundColor(.white)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(LinearGradient(colors: [.blue.opacity(0.8), .purple.opacity(0.8)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+        }
+    }
+}
+
+struct MenuChip: View {
+    let text: String
+    let icon: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 8, weight: .bold))
+            Text(text).lineLimit(1)
+        }
+        .font(.system(size: 9, weight: .semibold).monospacedDigit())
+        .foregroundColor(color)
+        .padding(.horizontal, 7).padding(.vertical, 3)
+        .background(Capsule().fill(color.opacity(0.13)))
+    }
+}
+
+struct MenuIconButton: View {
+    let systemName: String
+    let help: String
+    var spinning: Bool = false
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 11, weight: .medium))
+                .rotationEffect(.degrees(spinning ? 360 : 0))
+                .animation(spinning ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: spinning)
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(Color.primary.opacity(hovering ? 0.12 : 0.06)))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(help)
     }
 }
