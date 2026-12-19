@@ -926,23 +926,15 @@ struct CompositionTabView: View {
 
     private var totalCapitalCard: some View {
         let total = viewModel.currentTotalCapital
-        let daily = viewModel.dailyChange
-        var lines = [
+        let lines = [
             HeaderCardDetail(label: "Stock Value", value: money(viewModel.totalValue)),
             HeaderCardDetail(label: "+ Cash", value: money(viewModel.availableCash)),
             HeaderCardDetail(label: "= Total", value: money(total), isTotal: true)
         ]
-        if let daily {
-            lines.append(HeaderCardDetail(label: "Previous close (" + daily.since.formatted(date: .abbreviated, time: .shortened) + ")", value: money(total - daily.value)))
-            lines.append(HeaderCardDetail(label: "Change today", value: money(daily.value, signed: true) + "  " + pct(daily.percent, signed: true), isTotal: true))
-        }
-        let footer: AnyView? = daily.map {
-            AnyView(DailyChangeBadge(value: $0.value, percent: $0.percent, currency: viewModel.preferredCurrency, showValue: false, privacyMode: privacyMode))
-        }
-        return DashboardCard(title: "Total (Current + Cash)", value: money(total), privacyMode: $privacyMode, footer: footer)
+        return DashboardCard(title: "Total (Current + Cash)", value: money(total), privacyMode: $privacyMode)
             .headerCardZoom(
                 title: "Total (Current + Cash)", value: money(total),
-                explanation: "Everything the portfolio is worth right now: the market value of all your positions plus your available cash, converted to \(viewModel.preferredCurrency). The daily change compares it with the last value recorded at the end of the previous day.",
+                explanation: "Everything the portfolio is worth right now: the market value of all your positions plus your available cash, converted to \(viewModel.preferredCurrency).",
                 details: lines,
                 privacyMode: $privacyMode)
     }
@@ -964,21 +956,32 @@ struct CompositionTabView: View {
 
     private var unrealizedPLCard: some View {
         let color = getColor(for: trueROIValue)
+        let daily = viewModel.dailyChange
+        var lines = [
+            HeaderCardDetail(label: "Total (Current + Cash)", value: money(viewModel.currentTotalCapital)),
+            HeaderCardDetail(label: "− Initial Investment", value: money(totalInvested)),
+            HeaderCardDetail(label: "= P/L", value: money(trueROIValue, signed: true), isTotal: true),
+            HeaderCardDetail(label: "Return", value: pct(trueROIPercent, signed: true), isTotal: true)
+        ]
+        if let daily {
+            lines.append(HeaderCardDetail(label: "Previous close (" + daily.since.formatted(date: .abbreviated, time: .shortened) + ")", value: money(viewModel.currentTotalCapital - daily.value)))
+            lines.append(HeaderCardDetail(label: "Change today", value: money(daily.value, signed: true) + "  " + pct(daily.percent, signed: true), isTotal: true))
+        }
         return VStack(alignment: .leading, spacing: 4) {
             Text("Unrealized P/L").font(.subheadline).foregroundColor(.secondary).lineLimit(1)
             Text(money(trueROIValue, signed: true)).font(.title2).fontWeight(.bold).foregroundColor(color).blur(radius: privacyMode ? 8 : 0)
-            Text(pct(trueROIPercent, signed: true)).font(.caption).padding(.horizontal, 6).padding(.vertical, 2).background(color.opacity(0.1)).foregroundColor(color).cornerRadius(4).blur(radius: privacyMode ? 8 : 0)
+            HStack(spacing: 6) {
+                Text(pct(trueROIPercent, signed: true)).font(.caption).padding(.horizontal, 6).padding(.vertical, 2).background(color.opacity(0.1)).foregroundColor(color).cornerRadius(4).blur(radius: privacyMode ? 8 : 0)
+                if let daily {
+                    DailyChangeBadge(value: daily.value, percent: daily.percent, currency: viewModel.preferredCurrency, showValue: false, privacyMode: privacyMode)
+                }
+            }
         }
         .padding().frame(maxWidth: .infinity, alignment: .leading).frame(height: 110).background(Color(NSColor.controlBackgroundColor)).cornerRadius(10).shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
         .headerCardZoom(
             title: "Unrealized P/L", value: money(trueROIValue, signed: true), valueColor: color,
-            explanation: "How much richer (or poorer) you are than what you put in: total capital minus your initial investment. It is \"unrealized\" because nothing has been sold yet.",
-            details: [
-                HeaderCardDetail(label: "Total (Current + Cash)", value: money(viewModel.currentTotalCapital)),
-                HeaderCardDetail(label: "− Initial Investment", value: money(totalInvested)),
-                HeaderCardDetail(label: "= P/L", value: money(trueROIValue, signed: true), isTotal: true),
-                HeaderCardDetail(label: "Return", value: pct(trueROIPercent, signed: true), isTotal: true)
-            ],
+            explanation: "How much richer (or poorer) you are than what you put in: total capital minus your initial investment. It is \"unrealized\" because nothing has been sold yet. The daily change compares your total capital with the last value recorded at the end of the previous day.",
+            details: lines,
             privacyMode: $privacyMode)
     }
 

@@ -88,6 +88,25 @@ final class MenuBarController: NSObject {
         
         NotificationCenter.default.addObserver(self, selector: #selector(closePanelFromNotification), name: Self.closePanelNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(openMainApp), name: Self.openMainAppNotification, object: nil)
+        // Changement de Space (swipe à 3 doigts, Mission Control) : on ferme le panneau et on remet
+        // les fenêtres retirées, sinon le Space de BlueChip peut rester noir.
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activeSpaceDidChange), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    }
+
+    /// Fenêtre en plein écran ou en Split View (tuile) : sa taille couvre tout l'écran.
+    private static func isTiled(_ window: NSWindow) -> Bool {
+        guard let screen = window.screen else { return false }
+        return window.frame.height >= screen.frame.height - 1
+    }
+
+    @objc private func activeSpaceDidChange() {
+        if panel.isVisible { closePanel() }
+        guard !windowsHiddenForPanel.isEmpty else { return }
+        // On remet les fenêtres à leur place sans activer l'app, puis on recache l'app si elle l'était.
+        let windows = windowsHiddenForPanel
+        windowsHiddenForPanel.removeAll()
+        windows.forEach { $0.orderBack(nil) }
+        if !NSApp.isActive { NSApp.hide(nil) }
     }
     
     private func configureStatusItem() {
@@ -156,7 +175,12 @@ final class MenuBarController: NSObject {
         if NSApp.isHidden {
             NSApp.unhideWithoutActivation()
             // Une fenêtre en plein écran ne doit jamais être retirée : son Space resterait noir.
-            let reappeared = NSApp.windows.filter { $0 !== panel && $0.isVisible && $0.canBecomeMain && !$0.styleMask.contains(.fullScreen) }
+            // Idem pour une fenêtre en Split View ou sur un autre Space (swipe à 3 doigts) : on ne touche qu'aux
+            // fenêtres classiques du Space courant.
+            let reappeared = NSApp.windows.filter {
+                $0 !== panel && $0.isVisible && $0.canBecomeMain && $0.isOnActiveSpace
+                    && !$0.styleMask.contains(.fullScreen) && !Self.isTiled($0)
+            }
             reappeared.forEach { $0.orderOut(nil) }
             windowsHiddenForPanel.append(contentsOf: reappeared)
         }

@@ -11,6 +11,7 @@ struct ContentView: View {
     @State private var showAddSheet = false
     
     @State private var showGlobalSearch = false
+    @ObservedObject private var stockRouter = StockDetailRouter.shared
     
     // Variables persistantes
     @AppStorage("privacyMode") private var privacyMode = false
@@ -225,6 +226,11 @@ struct ContentView: View {
         
         .sheet(isPresented: $showGlobalSearch) {
             GlobalSearchView(viewModel: viewModel, selectedTab: $selectedTab)
+        }
+        .sheet(item: $stockRouter.selected) { item in
+            StockDetailView(viewModel: viewModel, ticker: item.ticker) { tab in
+                withAnimation { selectedTab = tab }
+            }
         }
 
         

@@ -334,6 +334,14 @@ struct GlobalSearchView: View {
             }
         }
         
+        // --- 3b. ANCIENNES POSITIONS (achetées puis vendues, plus détenues) ---
+        let heldTickers = Set(viewModel.positions.map { $0.ticker.uppercased() } + viewModel.watchlistItems.map { $0.ticker.uppercased() })
+        let pastTickers = Set(viewModel.transactions.filter { ($0.type == .buy || $0.type == .sell) && !$0.ticker.isEmpty }.map { $0.ticker.uppercased() })
+            .subtracting(heldTickers)
+        for t in pastTickers.sorted() where matchesQuery(t) {
+            results.append(SearchResult(title: t, subtitle: "Past Position • Stock detail", icon: "clock.arrow.circlepath", color: .gray, tab: .transactions))
+        }
+
         // --- 4. TRANSACTIONS ---
         for tx in viewModel.transactions {
             let searchableText = "\(tx.type.rawValue) \(tx.ticker.isEmpty ? "Cash" : tx.ticker) \(tx.note)"
@@ -427,6 +435,12 @@ struct GlobalSearchView: View {
     // --- FONCTIONS DE NAVIGATION CLAVIER ---
     private func executeSelection() {
         if let currentID = selectedResultID, let result = searchResults.first(where: { $0.id == currentID }) {
+            // Position, watchlist ou ancienne position : ouverture de la fiche Stock Detail
+            if result.subtitle.hasPrefix("Position") || result.subtitle.hasPrefix("Watchlist") || result.subtitle.hasPrefix("Past Position") {
+                dismiss()
+                StockDetailRouter.shared.open(result.title, delay: 0.35)
+                return
+            }
             selectedTab = result.tab
             dismiss()
             // Si c'est un graphique : on l'ouvre directement en mode zoom dans sa page
