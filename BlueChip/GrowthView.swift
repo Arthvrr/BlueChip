@@ -30,21 +30,7 @@ struct GrowthView: View {
     }
 
     func goalValue(for type: GrowthGoalType) -> Double {
-        switch type {
-        case .targetReturnPercent:
-            return viewModel.averageReturnPercent * 100
-            
-        case .targetReturnCurrency:
-            let currentYear = Calendar.current.component(.year, from: Date())
-            if let yearData = viewModel.growthYears.first(where: { $0.year == currentYear }) {
-                let base = yearData.startWallet + yearData.invested
-                return viewModel.currentTotalCapital - base
-            }
-            return 0.0
-            
-        case .cagr:
-            return viewModel.cagr * 100
-        }
+        viewModel.growthGoalValue(for: type) // formule partagée (GoalsSummary.swift)
     }
     
     var body: some View {

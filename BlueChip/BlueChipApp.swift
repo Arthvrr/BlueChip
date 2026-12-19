@@ -178,6 +178,11 @@ struct BlueChipApp: App {
                     NotificationCenter.default.post(name: NSNotification.Name("OpenCheatSheet"), object: nil)
                 }
                 .keyboardShortcut("/", modifiers: .command)
+
+                Divider()
+                Button("Show Diagnostics Log") {
+                    Diagnostics.shared.revealLog()
+                }
             }
         }
         

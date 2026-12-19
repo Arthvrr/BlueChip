@@ -75,6 +75,7 @@ struct OverviewView: View {
                     OverviewUpcomingCard(viewModel: viewModel, privacyMode: privacyMode)
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                OverviewGoalsCard(viewModel: viewModel, privacyMode: privacyMode, onOpenTab: onOpenTab)
                 OverviewPeriodAnalysisCard(viewModel: viewModel, history: historyStore.history, privacyMode: privacyMode)
                 OverviewMonthlyReturnsCard(history: historyStore.history, privacyMode: privacyMode)
                 OverviewHealthCard(viewModel: viewModel, journals: journals, privacyMode: privacyMode, onOpenTab: onOpenTab)
@@ -268,7 +269,9 @@ struct OverviewChartCard: View {
         guard let base = p.first?.close, base > 0 else { return p }
         return p.map { StockPricePoint(date: $0.date, close: $0.close / base * 100) }
     }
-    private var chartPoints: [StockPricePoint] { mode == .value ? valuePoints : perfPoints }
+    /// Allégé à ~500 points max : des milliers de points (AreaMark + LineMark) rendaient chaque
+    /// redessin de la page lourd et pouvaient bloquer la fenêtre pendant un swipe de Spaces.
+    private var chartPoints: [StockPricePoint] { overviewDownsample(mode == .value ? valuePoints : perfPoints) }
 
     private var twr: Double? {
         guard let f = perfPoints.first?.close, let l = perfPoints.last?.close, f > 0 else { return nil }
@@ -502,12 +505,21 @@ struct OverviewChartCard: View {
         var result: [StockComparisonSeries] = []
         for b in selectedBenchmarks {
             if let r = await service.fetchChart(ticker: b.symbol, params: params, interval: interval), !r.points.isEmpty {
-                result.append(StockComparisonSeries(benchmark: b, points: r.points))
+                result.append(StockComparisonSeries(benchmark: b, points: overviewDownsample(r.points)))
             }
             if Task.isCancelled { return }
         }
         comparisons = result
     }
+}
+
+// MARK: - Allègement des courbes
+
+/// Garde au plus `limit` points répartis régulièrement (premier et dernier toujours conservés).
+func overviewDownsample(_ points: [StockPricePoint], limit: Int = 500) -> [StockPricePoint] {
+    guard points.count > limit, limit > 2 else { return points }
+    let step = Double(points.count - 1) / Double(limit - 1)
+    return (0..<limit).map { points[min(points.count - 1, Int((Double($0) * step).rounded()))] }
 }
 
 // MARK: - Réglages partagés (carte + zoom)

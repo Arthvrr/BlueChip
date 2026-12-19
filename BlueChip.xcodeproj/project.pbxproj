@@ -6,11 +6,63 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		2D3BEAA530D6E1DC00D2B86C /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2D3BEAA430D6E1DC00D2B86C /* WidgetKit.framework */; };
+		2D3BEAA730D6E1DC00D2B86C /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2D3BEAA630D6E1DC00D2B86C /* SwiftUI.framework */; };
+		2D3BEAB430D6E1DE00D2B86C /* BlueChipWidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2D3BEAA230D6E1DC00D2B86C /* BlueChipWidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		2D3BEAB230D6E1DE00D2B86C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2D5A80CA2F11B6690092E561 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2D3BEAA130D6E1DC00D2B86C;
+			remoteInfo = BlueChipWidgetsExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		2D3BEAB930D6E1DE00D2B86C /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				2D3BEAB430D6E1DE00D2B86C /* BlueChipWidgetsExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		2D3BEAA230D6E1DC00D2B86C /* BlueChipWidgetsExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BlueChipWidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		2D3BEAA430D6E1DC00D2B86C /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		2D3BEAA630D6E1DC00D2B86C /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		2D3BEABB30D6E24500D2B86C /* BlueChipWidgetsExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BlueChipWidgetsExtension.entitlements; sourceTree = "<group>"; };
 		2D5A80D22F11B6690092E561 /* BlueChip.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BlueChip.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		2D3BEAB530D6E1DE00D2B86C /* Exceptions for "BlueChipWidgets" folder in "BlueChipWidgetsExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 2D3BEAA130D6E1DC00D2B86C /* BlueChipWidgetsExtension */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		2D3BEAA830D6E1DC00D2B86C /* BlueChipWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				2D3BEAB530D6E1DE00D2B86C /* Exceptions for "BlueChipWidgets" folder in "BlueChipWidgetsExtension" target */,
+			);
+			path = BlueChipWidgets;
+			sourceTree = "<group>";
+		};
 		2D5A80D42F11B6690092E561 /* BlueChip */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = BlueChip;
@@ -19,6 +71,15 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		2D3BEA9F30D6E1DC00D2B86C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2D3BEAA730D6E1DC00D2B86C /* SwiftUI.framework in Frameworks */,
+				2D3BEAA530D6E1DC00D2B86C /* WidgetKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		2D5A80CF2F11B6690092E561 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -29,10 +90,22 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		2D3BEAA330D6E1DC00D2B86C /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				2D3BEAA430D6E1DC00D2B86C /* WidgetKit.framework */,
+				2D3BEAA630D6E1DC00D2B86C /* SwiftUI.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
 		2D5A80C92F11B6690092E561 = {
 			isa = PBXGroup;
 			children = (
+				2D3BEABB30D6E24500D2B86C /* BlueChipWidgetsExtension.entitlements */,
 				2D5A80D42F11B6690092E561 /* BlueChip */,
+				2D3BEAA830D6E1DC00D2B86C /* BlueChipWidgets */,
+				2D3BEAA330D6E1DC00D2B86C /* Frameworks */,
 				2D5A80D32F11B6690092E561 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -41,6 +114,7 @@
 			isa = PBXGroup;
 			children = (
 				2D5A80D22F11B6690092E561 /* BlueChip.app */,
+				2D3BEAA230D6E1DC00D2B86C /* BlueChipWidgetsExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -48,6 +122,28 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		2D3BEAA130D6E1DC00D2B86C /* BlueChipWidgetsExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2D3BEAB630D6E1DE00D2B86C /* Build configuration list for PBXNativeTarget "BlueChipWidgetsExtension" */;
+			buildPhases = (
+				2D3BEA9E30D6E1DC00D2B86C /* Sources */,
+				2D3BEA9F30D6E1DC00D2B86C /* Frameworks */,
+				2D3BEAA030D6E1DC00D2B86C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				2D3BEAA830D6E1DC00D2B86C /* BlueChipWidgets */,
+			);
+			name = BlueChipWidgetsExtension;
+			packageProductDependencies = (
+			);
+			productName = BlueChipWidgetsExtension;
+			productReference = 2D3BEAA230D6E1DC00D2B86C /* BlueChipWidgetsExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		2D5A80D12F11B6690092E561 /* BlueChip */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 2D5A80DD2F11B66A0092E561 /* Build configuration list for PBXNativeTarget "BlueChip" */;
@@ -55,10 +151,12 @@
 				2D5A80CE2F11B6690092E561 /* Sources */,
 				2D5A80CF2F11B6690092E561 /* Frameworks */,
 				2D5A80D02F11B6690092E561 /* Resources */,
+				2D3BEAB930D6E1DE00D2B86C /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				2D3BEAB330D6E1DE00D2B86C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				2D5A80D42F11B6690092E561 /* BlueChip */,
@@ -77,9 +175,12 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastSwiftUpdateCheck = 2620;
+				LastSwiftUpdateCheck = 2720;
 				LastUpgradeCheck = 2620;
 				TargetAttributes = {
+					2D3BEAA130D6E1DC00D2B86C = {
+						CreatedOnToolsVersion = 27.2;
+					};
 					2D5A80D12F11B6690092E561 = {
 						CreatedOnToolsVersion = 26.2;
 					};
@@ -100,11 +201,19 @@
 			projectRoot = "";
 			targets = (
 				2D5A80D12F11B6690092E561 /* BlueChip */,
+				2D3BEAA130D6E1DC00D2B86C /* BlueChipWidgetsExtension */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		2D3BEAA030D6E1DC00D2B86C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		2D5A80D02F11B6690092E561 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -115,6 +224,13 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		2D3BEA9E30D6E1DC00D2B86C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		2D5A80CE2F11B6690092E561 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -124,7 +240,105 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		2D3BEAB330D6E1DE00D2B86C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2D3BEAA130D6E1DC00D2B86C /* BlueChipWidgetsExtension */;
+			targetProxy = 2D3BEAB230D6E1DE00D2B86C /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		2D3BEAB730D6E1DE00D2B86C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = BlueChipWidgetsExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = WM8899WG2T;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BlueChipWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = BlueChipWidgets;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.2;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = Arthvrr.BlueChip.BlueChipWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		2D3BEAB830D6E1DE00D2B86C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = BlueChipWidgetsExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = WM8899WG2T;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BlueChipWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = BlueChipWidgets;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.2;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = Arthvrr.BlueChip.BlueChipWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 		2D5A80DB2F11B66A0092E561 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -246,6 +460,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = BlueChip/BlueChip.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = WM8899WG2T;
@@ -300,6 +515,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = BlueChip/BlueChip.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = WM8899WG2T;
@@ -352,6 +568,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		2D3BEAB630D6E1DE00D2B86C /* Build configuration list for PBXNativeTarget "BlueChipWidgetsExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2D3BEAB730D6E1DE00D2B86C /* Debug */,
+				2D3BEAB830D6E1DE00D2B86C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		2D5A80CD2F11B6690092E561 /* Build configuration list for PBXProject "BlueChip" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

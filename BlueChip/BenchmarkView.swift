@@ -40,49 +40,7 @@ struct BenchmarkView: View {
     }
 
     func goalValue(for type: BenchmarkGoalType) -> Double {
-        let bestIndex = viewModel.benchmarkIndices.max { $0.averageReturn(years: activeYears) < $1.averageReturn(years: activeYears) }
-        
-        switch type {
-        case .averageAlpha:
-            let portfolioAvgReturn: Double = {
-                var vals: [Double] = []
-                for year in activeYears {
-                    guard let yearData = viewModel.growthYears.first(where: { $0.year == year }) else { vals.append(0); continue }
-                    let isCurrentYear = year == currentYear
-                    let effectiveEnd = isCurrentYear ? viewModel.currentTotalCapital : yearData.endWallet
-                    let base = yearData.startWallet + yearData.invested
-                    vals.append(base > 0 ? ((effectiveEnd - base) / base) * 100.0 : 0)
-                }
-                guard !vals.isEmpty else { return 0 }
-                return vals.reduce(0, +) / Double(vals.count)
-            }()
-            let bestAvg = bestIndex?.averageReturn(years: activeYears) ?? 0
-            return portfolioAvgReturn - bestAvg
-            
-        case .currentYearAlpha:
-            let portfolioCurrentYear: Double = {
-                guard let yearData = viewModel.growthYears.first(where: { $0.year == currentYear }) else { return 0 }
-                let base = yearData.startWallet + yearData.invested
-                return base > 0 ? ((viewModel.currentTotalCapital - base) / base) * 100.0 : 0
-            }()
-            let bestCurrentYear = bestIndex?.returns[currentYear] ?? 0
-            return portfolioCurrentYear - bestCurrentYear
-            
-        case .positiveAlphaYears:
-            var positiveYearsCount = 0
-            for year in activeYears {
-                let pReturn: Double = {
-                    guard let yearData = viewModel.growthYears.first(where: { $0.year == year }) else { return 0 }
-                    let isCurrentYear = year == currentYear
-                    let effectiveEnd = isCurrentYear ? viewModel.currentTotalCapital : yearData.endWallet
-                    let base = yearData.startWallet + yearData.invested
-                    return base > 0 ? ((effectiveEnd - base) / base) * 100.0 : 0
-                }()
-                let iReturn = bestIndex?.returns[year] ?? 0
-                if (pReturn - iReturn) > 0 { positiveYearsCount += 1 }
-            }
-            return Double(positiveYearsCount)
-        }
+        viewModel.benchmarkGoalValue(for: type) // formule partagée (GoalsSummary.swift)
     }
 
     var body: some View {

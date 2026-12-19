@@ -869,10 +869,7 @@ struct CompositionTabView: View {
     }
 
     func goalValue(for type: GoalType) -> Double {
-        switch type {
-        case .totalValue: return viewModel.currentTotalCapital
-        case .invested: return viewModel.manuallyInvested
-        }
+        viewModel.compositionGoalValue(for: type) // formule partagée (GoalsSummary.swift)
     }
 
     func goalInfo(for type: GoalType) -> GoalTypeInfo {

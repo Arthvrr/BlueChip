@@ -24,8 +24,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Journal de diagnostic (blocages du fil principal, changements de Space) : Help > Show Diagnostics Log
+        Diagnostics.shared.start()
         menuBarController = MenuBarController(viewModel: viewModel)
         viewModel.startPeriodicNotifications()
+        // Widgets : l'app partage un instantané de ses données (App Group) à chaque changement
+        WidgetBridge.shared.start(viewModel: viewModel)
+        // Boutons du Centre de contrôle (mode privé partagé, rafraîchissement des cours)
+        WidgetControlsBridge.shared.start(viewModel: viewModel)
     }
     
     // Retour dans l'app (Cmd+Tab...) : ré-affiche les fenêtres retirées pour le panneau
@@ -100,6 +106,7 @@ final class MenuBarController: NSObject {
     }
 
     @objc private func activeSpaceDidChange() {
+        Diagnostics.shared.log("MenuBar: space changed • panel visible: \(panel.isVisible) • hidden windows: \(windowsHiddenForPanel.count)")
         if panel.isVisible { closePanel() }
         guard !windowsHiddenForPanel.isEmpty else { return }
         // On remet les fenêtres à leur place sans activer l'app, puis on recache l'app si elle l'était.
@@ -179,6 +186,7 @@ final class MenuBarController: NSObject {
         // Courbe du jour + indices (rechargés au plus toutes les 3 minutes)
         Task { await MenuIntradayStore.shared.refresh(viewModel: viewModel) }
 
+        Diagnostics.shared.log("MenuBar: panel shown")
         positionPanel()
         panel.orderFrontRegardless()
         panel.makeKey()

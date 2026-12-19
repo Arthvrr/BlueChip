@@ -30,18 +30,7 @@ struct DividendsView: View {
     }
 
     func goalValue(for type: DividendGoalType) -> Double {
-        switch type {
-        case .dividendsAnnual:
-            return viewModel.totalDividends
-        case .portfolioYield:
-            return viewModel.portfolioYield * 100
-        case .currentYearTotal:
-            let currentYear = Calendar.current.component(.year, from: Date())
-            let thisYearData = viewModel.dividendYears.first { $0.year == currentYear }
-            return thisYearData?.total ?? 0.0
-        case .allTimeTotal:
-            return viewModel.dividendYears.reduce(0) { $0 + $1.total }
-        }
+        viewModel.dividendGoalValue(for: type) // formule partagée (GoalsSummary.swift)
     }
     
     var body: some View {

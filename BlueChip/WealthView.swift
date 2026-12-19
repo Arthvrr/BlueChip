@@ -41,12 +41,7 @@ struct WealthView: View {
     }
 
     func goalValue(for type: WealthGoalType) -> Double {
-        switch type {
-        case .netWorth: return viewModel.trueNetWorth
-        case .totalAssets: return viewModel.totalAssets
-        case .passiveIncome: return viewModel.fireMonthlyIncome
-        case .debtAssetsRatio: return viewModel.debtToAssetRatio * 100
-        }
+        viewModel.wealthGoalValue(for: type) // formule partagée (GoalsSummary.swift)
     }
     
     var body: some View {

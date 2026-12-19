@@ -275,6 +275,7 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("OpenSettings"))) { _ in viewModel.showSettings = true }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("OpenAddPosition"))) { _ in showAddSheet = true }
         .onReceive(NotificationCenter.default.publisher(for: TodoStore.openEditorNotification)) { _ in showAddTodo = true }
+        .onChange(of: privacyMode) { _, _ in WidgetBridge.shared.update(viewModel: viewModel) }
         .sheet(isPresented: $showAddTodo) { TodoEditorView() }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("TogglePrivacy"))) { _ in withAnimation { privacyMode.toggle() } }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("RefreshPrices"))) { _ in performRefresh() }

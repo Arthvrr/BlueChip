@@ -111,16 +111,7 @@ struct TransactionsView: View {
     }
 
     func goalValue(for type: TransactionGoalType) -> Double {
-        switch type {
-        case .count:
-            return Double(viewModel.transactions.count)
-        case .totalInvested:
-            return viewModel.transactions.filter { $0.type == .buy }.reduce(0) { $0 + $1.amountEUR }
-        case .totalSold:
-            return viewModel.transactions.filter { $0.type == .sell }.reduce(0) { $0 + $1.amountEUR }
-        case .totalFees:
-            return viewModel.transactions.reduce(0) { $0 + $1.customFields.values.reduce(0, +) }
-        }
+        viewModel.transactionGoalValue(for: type) // formule partagée (GoalsSummary.swift)
     }
 
     var body: some View {
