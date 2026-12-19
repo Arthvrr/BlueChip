@@ -120,6 +120,11 @@ struct BlueChipApp: App {
                     NotificationCenter.default.post(name: NSNotification.Name("OpenAddThesisLog"), object: nil)
                 }
                 .keyboardShortcut("b", modifiers: .command)
+
+                Button("Add To Do...") {
+                    NotificationCenter.default.post(name: NSNotification.Name("OpenAddTodo"), object: nil)
+                }
+                .keyboardShortcut("d", modifiers: .command)
             }
             
             CommandMenu("Tools") {

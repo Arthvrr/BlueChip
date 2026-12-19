@@ -7,8 +7,9 @@ struct ContentView: View {
     @Environment(\.modelContext) private var context
     @ObservedObject var viewModel: PortfolioViewModel
     
-    @State private var selectedTab: AppTab = .composition
+    @State private var selectedTab: AppTab = .overview
     @State private var showAddSheet = false
+    @State private var showAddTodo = false
     
     @State private var showGlobalSearch = false
     @ObservedObject private var stockRouter = StockDetailRouter.shared
@@ -179,6 +180,7 @@ struct ContentView: View {
                     EmptyPortfolioView(tab: selectedTab)
                 } else {
                 switch selectedTab {
+                case .overview: OverviewView(viewModel: viewModel, privacyMode: $privacyMode, onOpenTab: { tab in withAnimation { selectedTab = tab } })
                 case .composition: CompositionTabView(viewModel: viewModel, privacyMode: $privacyMode)
                 case .growth: GrowthView(viewModel: viewModel, privacyMode: $privacyMode)
                 case .dividends: DividendsView(viewModel: viewModel, privacyMode: $privacyMode)
@@ -272,6 +274,8 @@ struct ContentView: View {
         // --- ÉCOUTEURS DE NOTIFICATIONS POUR LES RACCOURCIS CLAVIER ---
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("OpenSettings"))) { _ in viewModel.showSettings = true }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("OpenAddPosition"))) { _ in showAddSheet = true }
+        .onReceive(NotificationCenter.default.publisher(for: TodoStore.openEditorNotification)) { _ in showAddTodo = true }
+        .sheet(isPresented: $showAddTodo) { TodoEditorView() }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("TogglePrivacy"))) { _ in withAnimation { privacyMode.toggle() } }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("RefreshPrices"))) { _ in performRefresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("NextTab"))) { _ in cycleToNextTab() }

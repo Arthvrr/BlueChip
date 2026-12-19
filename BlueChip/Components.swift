@@ -6,6 +6,7 @@ import Combine
 // =========================================================================
 
 enum AppTab: String, CaseIterable {
+    case overview = "Overview"
     case composition = "Composition", fundamentals = "Fundamentals", growth = "Growth", dividends = "Dividends"
     case valuation = "Valuation", projection = "Projection", simulation = "Simulation", watchlist = "Watchlist"
     case exposure = "Exposure", transactions = "Transactions", benchmark = "Benchmark", calendar = "Calendar"
@@ -22,53 +23,31 @@ struct CustomTabBar: View {
     var body: some View {
         GeometryReader { geometry in
             let availableWidth = geometry.size.width
+            // Tous les onglets sont visibles et ont la même largeur.
+            // Si la fenêtre est étroite, la police diminue (jusqu'à 9 pt) pour que tout tienne.
+            let tabWidth = availableWidth / CGFloat(tabs.count)
+            let widestText = tabs.map { textWidth($0.rawValue) }.max() ?? 1
+            let fontSize = max(9, min(14, 14 * (tabWidth - 10) / widestText))
 
-            // Largeur nécessaire pour afficher les onglets
-            // en conservant leur taille naturelle.
-            let totalNaturalWidth = tabs.reduce(CGFloat.zero) { total, tab in
-                total + estimatedTabWidth(for: tab)
-            }
-
-            let fits = totalNaturalWidth <= availableWidth
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: tabSpacing) {
-                    ForEach(tabs, id: \.self) { tab in
-                        tabButton(for: tab)
-                            .frame(
-                                width: fits
-                                    ? availableWidth / CGFloat(tabs.count)
-                                    : estimatedTabWidth(for: tab)
-                            )
-                    }
+            HStack(spacing: tabSpacing) {
+                ForEach(tabs, id: \.self) { tab in
+                    tabButton(for: tab, width: tabWidth, fontSize: fontSize)
                 }
-                .frame(
-                    minWidth: fits ? availableWidth : nil,
-                    alignment: .leading
-                )
             }
-            .frame(width: availableWidth)
+            .frame(width: availableWidth, alignment: .leading)
         }
         .frame(height: 38)
         .background(Color(NSColor.windowBackgroundColor))
     }
 
-    private func tabButton(for tab: AppTab) -> some View {
+    private func tabButton(for tab: AppTab, width: CGFloat, fontSize: CGFloat) -> some View {
         Text(tab.rawValue)
-            .font(
-                .system(
-                    size: 14,
-                    weight: selectedTab == tab ? .bold : .medium
-                )
-            )
-            .foregroundStyle(
-                selectedTab == tab ? .primary : .secondary
-            )
+            .font(.system(size: fontSize, weight: selectedTab == tab ? .bold : .medium))
+            .foregroundStyle(selectedTab == tab ? .primary : .secondary)
             .lineLimit(1)
-            .minimumScaleFactor(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, horizontalPadding)
+            .minimumScaleFactor(0.7)
             .padding(.vertical, 8)
+            .frame(width: width)
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(selectedTab == tab ? Color.blue : Color.clear)
@@ -82,17 +61,10 @@ struct CustomTabBar: View {
             }
     }
 
-    private func estimatedTabWidth(for tab: AppTab) -> CGFloat {
-        let font = NSFont.systemFont(
-            ofSize: 14,
-            weight: selectedTab == tab ? .bold : .medium
-        )
-
-        let textWidth = (tab.rawValue as NSString).size(
-            withAttributes: [.font: font]
-        ).width
-
-        return ceil(textWidth) + horizontalPadding * 2
+    /// Largeur du libellé en 14 pt gras (le plus large possible, pour ne jamais déborder)
+    private func textWidth(_ text: String) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 14, weight: .bold)
+        return ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
 }
 

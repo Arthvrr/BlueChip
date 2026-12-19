@@ -1129,6 +1129,13 @@ struct AICopilotView: View {
             Be highly analytical, objective, and use professional institutional research terminology (e.g., 'thesis drift', 'catalyst realization', 'structural moat erosion', 'confirmation bias'). Use bolding for metrics, statuses, and tickers.
             """
             
+        case .overview:
+            prompt += overviewAIContext(viewModel, journals: [])
+            prompt += """
+
+            Task: This is the Overview page (the portfolio's home dashboard). Give a concise status report: how the portfolio is doing today and overall, the biggest movers, the main risks (concentration, idle cash, theses to review), upcoming catalysts in the next 30 days, and 3 concrete actions to take this week. Use bolding for tickers and metrics.
+            """
+
         default:
             prompt += "\nTask: Give a general health check of the portfolio based on the provided metrics."
         }

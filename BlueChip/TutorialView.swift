@@ -10,6 +10,60 @@ struct TutorialView: View {
         
         switch currentTab {
 
+        case .overview:
+            return (
+                "Overview",
+                "house.fill",
+                """
+                **Your Daily Home Base**
+                The Overview page answers three questions in a few seconds: *How is my portfolio doing? What is moving today? What do I need to do?* It opens by default when you launch BlueChip. For the detailed breakdown of your holdings, head to Composition.
+
+                **The 8 Key Cards**
+                • **Total Portfolio:** market value of your positions plus your cash, in your preferred currency (\(sym)).
+                • **Today:** how much your total capital moved since the last value of the previous day, in \(sym) and %.
+                • **Unrealized P/L:** your total capital minus what you put in (your Initial Investment, or the cost of your positions if none is set).
+                • **YTD Performance:** your return since January 1st, compared with the S&P 500 over the same period.
+                • **Dividends (next 12 months):** net dividends your current positions should pay over a year, after your dividend tax.
+                • **Annualized Return:** your average yearly return since your first transaction (shown as a total return while you have less than one year of history).
+                • **From All-Time High:** how far your performance is below its best level ever. 0% means you are at a new high.
+                • **Cash Available:** money not invested yet, and its share of your portfolio.
+                **Click any card** to see how it is calculated.
+
+                **Quick Actions & Page Shortcuts**
+                The first row lets you add a position, a transaction, an event, a thesis note or a to-do, search a ticker or refresh prices in one click. The second row opens any page of the app directly.
+
+                **The Portfolio Curve**
+                Your portfolio history is rebuilt automatically from your **transactions** and Yahoo Finance prices, so it is only as accurate as your transaction list.
+                • **Value** shows what your portfolio is worth in \(sym), deposits included: adding money makes the curve go up.
+                • **Performance** shows only what your investments earned (time-weighted return, base 100): deposits and withdrawals are neutralised. 117 means +17%. This is the mode to use when comparing yourself with an index.
+                • Choose a period from **1D** to **ALL**, or **Custom** dates. 1D and 1W use intraday prices.
+                • **Compare** adds market indices (S&P 500, Nasdaq 100, MSCI World…). Click an index in the legend to hide or show it.
+                • **Click and drag** on the curve to measure the move between two dates. Use the magnifying glass to open the chart in full screen.
+
+                **Today's Moves**
+                Every position with its price, its change since yesterday's close, its **impact** on your portfolio in \(sym) (change × your shares) and its weight. Positions are sorted from the best to the worst contributor. Click a ticker to open its Stock Detail.
+
+                **To Do**
+                Your own reminders, like Apple's Reminders app. Type a task and press Return, or use **⌘ + D** to open the full editor with notes, a date and a time. You get a **notification** at the chosen time (or at 9:00 if you only set a date). Overdue tasks turn red. Tick the circle to complete a task, double-click it to edit it, right-click to delete it.
+
+                **Next 30 Days**
+                Upcoming events from your Calendar (earnings, dividends, annual results…) with a countdown, plus the net dividends expected this month.
+
+                **Portfolio Health**
+                Four scores, each with its details. Click a block to open the matching page.
+                • **Diversification:** how spread out your money is (largest position, top 3, sectors, countries, "effective" number of positions).
+                • **Quality:** your Fundamentals scores, weighted by position size.
+                • **Valuation:** the share of your money invested in stocks trading below your fair price.
+                • **Thesis Coverage:** how complete your investment theses are, and which positions are under review, broken or missing a thesis.
+
+                **AI Copilot Chat**
+                Ask the assistant anything about your portfolio at the bottom of the page. It knows your positions, today's moves and your theses. Your conversation is saved until you clear it.
+
+                **Privacy Mode**
+                Press **⌘ + K** to blur every amount, percentage and date on the page.
+                """
+            )
+
         case .composition:
             return (
                 "Composition",

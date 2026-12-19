@@ -106,7 +106,8 @@ final class MenuBarController: NSObject {
         let windows = windowsHiddenForPanel
         windowsHiddenForPanel.removeAll()
         windows.forEach { $0.orderBack(nil) }
-        if !NSApp.isActive { NSApp.hide(nil) }
+        // Ne jamais appeler NSApp.hide ici : si on arrive sur le Space plein écran de BlueChip,
+        // cacher l'app pendant la transition laisse ce Space noir.
     }
     
     private func configureStatusItem() {
@@ -125,6 +126,9 @@ final class MenuBarController: NSObject {
         panel.isFloatingPanel = true
         panel.level = .popUpMenu
         panel.hidesOnDeactivate = false
+        // Le panneau reste affichable quand l'app est cachée (Cmd+H), comme l'icône de la barre des menus :
+        // plus besoin de démasquer l'app ni de retirer ses fenêtres (cause des écrans noirs).
+        panel.canHide = false
         panel.isReleasedWhenClosed = false
         panel.isMovable = false
         panel.backgroundColor = .clear
@@ -168,23 +172,10 @@ final class MenuBarController: NSObject {
             viewModel.fetchData(context: BlueChipApp.sharedModelContainer.mainContext)
         }
         
-        // App cachée avec Cmd+H : seul le panneau doit apparaître. Les fenêtres principales reviennent
-        // via "Open BlueChip Full App", l'icône du Dock ou Cmd+Tab.
-        // Note : quand l'app est cachée, ses fenêtres ont isVisible == false. On démasque donc d'abord
-        // (sans activer l'app), puis on retire immédiatement les fenêtres principales réapparues.
-        if NSApp.isHidden {
-            NSApp.unhideWithoutActivation()
-            // Une fenêtre en plein écran ne doit jamais être retirée : son Space resterait noir.
-            // Idem pour une fenêtre en Split View ou sur un autre Space (swipe à 3 doigts) : on ne touche qu'aux
-            // fenêtres classiques du Space courant.
-            let reappeared = NSApp.windows.filter {
-                $0 !== panel && $0.isVisible && $0.canBecomeMain && $0.isOnActiveSpace
-                    && !$0.styleMask.contains(.fullScreen) && !Self.isTiled($0)
-            }
-            reappeared.forEach { $0.orderOut(nil) }
-            windowsHiddenForPanel.append(contentsOf: reappeared)
-        }
-        
+        // App cachée avec Cmd+H : le panneau (canHide = false) s'affiche seul, sans démasquer l'app.
+        // On ne touche JAMAIS aux fenêtres principales (plein écran, Split View, autres Spaces) :
+        // c'est ce qui provoquait l'écran noir lors des swipes à 3 doigts.
+
         // Courbe du jour + indices (rechargés au plus toutes les 3 minutes)
         Task { await MenuIntradayStore.shared.refresh(viewModel: viewModel) }
 
