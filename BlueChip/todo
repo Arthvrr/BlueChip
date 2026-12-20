@@ -1,4 +1,4 @@
-rapport mensuel automatique
+rapport mensuels,annuels
 
 page Renforcement (voir quelles actions renforcer, avec delta pru - prix actuel, score de qualité, valorisation)
 
@@ -8,4 +8,6 @@ section hard refresh data of 1 stocks --> mauvaise idée selon Gemini
 
 idée ajouts graphique (objectifs 100 graphes !!)
 
-bluechip = version boostée de l'app bourse d'apple, tout aussi gratuite !!
+app ios
+
+ajouter etf et autres produits possiblement récupérables par Yahoo Finance

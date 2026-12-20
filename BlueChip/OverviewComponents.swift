@@ -373,6 +373,17 @@ func overviewAIContext(_ vm: PortfolioViewModel, journals: [InvestmentJournal]) 
         for w in vm.watchlistItems { s += "- \(w.ticker): price \(w.currentPrice.formatted()) \(w.currency), target \(w.targetPrice.formatted())\n" }
     }
     let start = Calendar.current.startOfDay(for: Date())
+    // Prochaines dates clés de chaque position (12 mois glissants), types bien distincts
+    s += "\n--- NEXT KEY DATES PER POSITION (from the BlueChip calendar) ---\n"
+    s += "Note: 'earnings', 'annual earnings' and 'results' all refer to the earnings publication dates below; the Q4 release (Jan-Mar) also presents the full-year results.\n"
+    func next(_ ticker: String, _ types: [CalendarEventType]) -> String {
+        guard let e = vm.calendarEvents.filter({ $0.ticker.uppercased() == ticker.uppercased() && types.contains($0.type) && $0.date >= start })
+            .min(by: { $0.date < $1.date }) else { return "not recorded" }
+        return "\(e.date.formatted(date: .abbreviated, time: .omitted)) (\(e.type.rawValue))"
+    }
+    for p in vm.positions.sorted(by: { $0.ticker < $1.ticker }) {
+        s += "- \(p.ticker): next earnings publication \(next(p.ticker, [.earnings, .annualResults])); next dividend payment \(next(p.ticker, [.dividend]))\n"
+    }
     let upcoming = vm.calendarEvents.filter { $0.date >= start && $0.date < start.addingTimeInterval(30 * 86_400) }.sorted { $0.date < $1.date }
     if !upcoming.isEmpty {
         s += "\n--- NEXT 30 DAYS ---\n"
@@ -386,6 +397,7 @@ struct OverviewCopilotChat: View {
     let journals: [InvestmentJournal]
 
     @AppStorage("geminiApiKey") private var geminiApiKey: String = ""
+    @AppStorage(AIProvider.storageKey) private var aiProvider: String = AIProvider.apple.rawValue
     @State private var messages: [ChatMessage] = []
     @State private var input = ""
     @State private var isThinking = false
@@ -411,8 +423,8 @@ struct OverviewCopilotChat: View {
                     .controlSize(.small)
             }
         } content: {
-            if geminiApiKey.isEmpty {
-                Label("Add your Google Gemini API key in Preferences (⌘,) to chat with the Copilot.", systemImage: "key.fill")
+            if let setupMessage = AIProvider.setupMessage(provider: aiProvider, geminiKey: geminiApiKey) {
+                Label(setupMessage, systemImage: aiProvider == AIProvider.gemini.rawValue ? "key.fill" : "apple.intelligence")
                     .font(.callout).foregroundColor(.orange)
             } else {
                 ScrollViewReader { proxy in

@@ -83,11 +83,14 @@ struct OverviewView: View {
             }
             .padding()
         }
-        .task {
+        .task(id: viewModel.preferredCurrency) {
             await historyStore.load(viewModel: viewModel)
-            if let r = await StockDetailService().fetchChart(ticker: "^GSPC", params: "range=ytd", interval: "1d"),
-               let base = r.info.previousClose ?? r.points.first?.close, base > 0, r.info.price > 0 {
-                ytdIndex = r.info.price / base - 1
+            // S&P 500 depuis le 1er janvier, converti dans la devise du portefeuille (effet de change inclus)
+            let service = StockDetailService()
+            if let r = await service.fetchChart(ticker: "^GSPC", params: "range=ytd", interval: "1d"), r.points.count > 1 {
+                let converted = await service.convertSeries(r.points, from: r.info.currency.isEmpty ? "USD" : r.info.currency,
+                                                            to: viewModel.preferredCurrency, params: "range=ytd", interval: "1d")
+                if let f = converted.first?.close, let l = converted.last?.close, f > 0 { ytdIndex = l / f - 1 }
             }
         }
     }
@@ -291,7 +294,8 @@ struct OverviewChartCard: View {
         StockBenchmark.all.filter { settings.compareSymbols.contains($0.symbol) }
     }
 
-    private var compareKey: String { "\(rangeRaw)|\(settings.compareSymbols.joined(separator: ","))|\(chartPoints.first?.date.timeIntervalSince1970 ?? 0)" }
+    // La devise du portefeuille fait partie de la clé : changer de Base Currency recharge les indices convertis
+    private var compareKey: String { "\(rangeRaw)|\(settings.compareSymbols.joined(separator: ","))|\(chartPoints.first?.date.timeIntervalSince1970 ?? 0)|\(viewModel.preferredCurrency)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -351,6 +355,10 @@ struct OverviewChartCard: View {
                 Text(range.isIntraday ? "Intraday prices from Yahoo with your current holdings • Click and drag to measure a move"
                                       : "Rebuilt from your transactions • Click and drag to measure a move")
                     .font(.caption2).foregroundColor(.secondary)
+                if !comparisons.isEmpty {
+                    Text("• Indices converted to \(viewModel.preferredCurrency) (currency effect included)")
+                        .font(.caption2).foregroundColor(.secondary)
+                }
                 Spacer()
                 BlueChipWatermark()
             }
@@ -505,7 +513,9 @@ struct OverviewChartCard: View {
         var result: [StockComparisonSeries] = []
         for b in selectedBenchmarks {
             if let r = await service.fetchChart(ticker: b.symbol, params: params, interval: interval), !r.points.isEmpty {
-                result.append(StockComparisonSeries(benchmark: b, points: overviewDownsample(r.points)))
+                // Indice converti dans la devise du portefeuille : comparaison juste (effet de change compris)
+                let converted = await service.convertSeries(r.points, from: r.info.currency, to: viewModel.preferredCurrency, params: params, interval: interval)
+                result.append(StockComparisonSeries(benchmark: b, points: overviewDownsample(converted)))
             }
             if Task.isCancelled { return }
         }

@@ -91,6 +91,9 @@ struct AICopilotView: View {
     let resumeChat: Bool
     
     @AppStorage("geminiApiKey") private var geminiApiKey: String = ""
+    @AppStorage(AIProvider.storageKey) private var aiProvider: String = AIProvider.apple.rawValue
+    /// nil = le moteur IA choisi est prêt
+    private var aiSetupMessage: String? { AIProvider.setupMessage(provider: aiProvider, geminiKey: geminiApiKey) }
     
     @State private var messages: [ChatMessage] = []
     @State private var inputText: String = ""
@@ -142,15 +145,15 @@ struct AICopilotView: View {
             
             Divider()
             
-            if geminiApiKey.isEmpty {
+            if let setupMessage = aiSetupMessage {
                 VStack(spacing: 16) {
-                    Image(systemName: "key.fill")
+                    Image(systemName: aiProvider == AIProvider.gemini.rawValue ? "key.fill" : "apple.intelligence")
                         .font(.system(size: 50))
                         .foregroundColor(.orange)
-                    Text("API Key Required")
+                    Text(aiProvider == AIProvider.gemini.rawValue ? "API Key Required" : "Apple Intelligence Unavailable")
                         .font(.title)
                         .fontWeight(.bold)
-                    Text("Please configure your Google Gemini API Key in the Preferences (Cmd + ,) to enable the AI Copilot.")
+                    Text(setupMessage)
                         .multilineTextAlignment(.center)
                         .foregroundColor(.secondary)
                         .padding(.horizontal, 40)
@@ -231,7 +234,7 @@ struct AICopilotView: View {
         }
         .frame(minWidth: 700, idealWidth: 700, minHeight: 480, idealHeight: 600)
         .onAppear {
-            if !geminiApiKey.isEmpty && messages.isEmpty {
+            if aiSetupMessage == nil && messages.isEmpty {
                 // 1. On ignore totalement la variable "resumeChat" du bouton parent.
                 // 2. On vérifie directement sur le disque dur de ton Mac si un fichier existe.
                 if let savedMessages = ChatHistoryManager.shared.load(for: currentTab.rawValue), !savedMessages.isEmpty {

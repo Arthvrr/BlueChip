@@ -11,6 +11,10 @@ class GeminiService {
     
     // La fonction mise à jour qui accepte 'systemPrompt'
     func generateChatResponse(systemPrompt: String, messages: [ChatMessage], apiKey: String) async throws -> String {
+        // Moteur choisi dans Settings : Apple Intelligence (sur le Mac) ou Gemini (cloud)
+        if AIProvider.current == .apple {
+            return try await AppleIntelligenceService.respond(systemPrompt: systemPrompt, messages: messages)
+        }
         let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         
         guard !cleanKey.isEmpty else {
@@ -35,6 +39,8 @@ class GeminiService {
                 "parts": [["text": systemPrompt]]
             ],
             "contents": contents,
+            // Recherche Google : Gemini peut chercher des infos récentes sur le web (actus, dates, résultats)
+            "tools": [["google_search": [String: Any]()]],
             "generationConfig": [
                 "temperature": 0.2
             ]
@@ -62,9 +68,10 @@ class GeminiService {
         let candidates = json?["candidates"] as? [[String: Any]]
         let content = candidates?.first?["content"] as? [String: Any]
         let parts = content?["parts"] as? [[String: Any]]
-        let text = parts?.first?["text"] as? String
-        
-        return text ?? "No response generated."
+        // Avec la recherche Google, la réponse peut être découpée en plusieurs morceaux de texte
+        let text = parts?.compactMap { $0["text"] as? String }.joined()
+
+        return (text?.isEmpty == false ? text : nil) ?? "No response generated."
     }
 }
 

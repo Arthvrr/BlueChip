@@ -71,6 +71,7 @@ struct SettingsView: View {
     @AppStorage("requireAuthOnStartup") private var requireAuthOnStartup: Bool = false
     
     @AppStorage("geminiApiKey") private var geminiApiKey: String = ""
+    @AppStorage(AIProvider.storageKey) private var aiProvider: String = AIProvider.apple.rawValue
     
     // État pour afficher l'alerte de confirmation
     @State private var showResetAlert = false
@@ -245,7 +246,23 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("AI Copilot Configuration")
                             .font(.headline)
-                        
+
+                        Picker("AI engine", selection: $aiProvider) {
+                            ForEach(AIProvider.allCases) { Text($0.label).tag($0.rawValue) }
+                        }
+                        .pickerStyle(.radioGroup)
+
+                        if aiProvider == AIProvider.apple.rawValue {
+                            if let reason = AppleIntelligenceService.unavailableReason {
+                                Label(reason, systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption).foregroundColor(.orange)
+                            } else {
+                                Label("Ready. Runs entirely on your Mac: free, private (your portfolio never leaves your computer) and works offline. Answers are shorter than Gemini's.", systemImage: "checkmark.seal.fill")
+                                    .font(.caption).foregroundColor(.green)
+                            }
+                        }
+
+                        if aiProvider == AIProvider.gemini.rawValue {
                         HStack {
                             Text("Enter your Google Gemini API Key to enable the financial AI assistant. Your key is stored securely and locally on your Mac.")
                                 .font(.caption)
@@ -265,6 +282,7 @@ struct SettingsView: View {
                         
                         SecureField("Gemini API Key (AIzaSy...)", text: $geminiApiKey)
                             .textFieldStyle(.roundedBorder)
+                        }
                     }
                     .padding(.vertical, 8)
                 }

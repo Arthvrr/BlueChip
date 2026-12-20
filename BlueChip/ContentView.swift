@@ -215,6 +215,25 @@ struct ContentView: View {
                 NotificationManager.shared.pendingTab = nil
             }
         }
+        // Spotlight / Siri : ouverture d'une page ("page_composition"…) ou d'une position (fiche du titre)
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("NavigateToSpotlightPage"))) { note in
+            guard let id = note.object as? String else { return }
+            let key = id.replacingOccurrences(of: "page_", with: "").lowercased()
+            if let tab = AppTab.allCases.first(where: { $0.rawValue.lowercased() == key }) {
+                withAnimation { selectedTab = tab }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("OpenPositionFromSpotlight"))) { note in
+            guard let id = note.object as? String else { return }
+            if let pos = viewModel.positions.first(where: { $0.id.uuidString == id }) {
+                StockDetailRouter.shared.open(pos.ticker, delay: 0.3)
+            } else if let w = viewModel.watchlistItems.first(where: { $0.id.uuidString == id }) {
+                StockDetailRouter.shared.open(w.ticker, delay: 0.3)
+            } else {
+                // id = ticker directement (Siri)
+                StockDetailRouter.shared.open(id, delay: 0.3)
+            }
+        }
         .onAppear {
             if let tab = NotificationManager.shared.pendingTab {
                 selectedTab = tab

@@ -32,6 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WidgetBridge.shared.start(viewModel: viewModel)
         // Boutons du Centre de contrôle (mode privé partagé, rafraîchissement des cours)
         WidgetControlsBridge.shared.start(viewModel: viewModel)
+        // Outils d'Apple Intelligence (calendrier) : accès aux données de l'app
+        AppleIntelligenceService.viewModel = viewModel
     }
     
     // Retour dans l'app (Cmd+Tab...) : ré-affiche les fenêtres retirées pour le panneau

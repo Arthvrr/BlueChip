@@ -24,7 +24,8 @@ class SpotlightManager {
             let actions = [
                 ("action_add_position", "Add New Position", "Add a new stock to your BlueChip portfolio"),
                 ("action_add_transaction", "Add Transaction", "Log a new buy, sell, deposit, or withdrawal"),
-                ("action_add_event", "Add Calendar Event", "Schedule an earnings or dividend event")
+                ("action_add_event", "Add Calendar Event", "Schedule an earnings or dividend event"),
+                ("action_add_todo", "Add To Do", "Add a task or reminder to your BlueChip To Do list")
             ]
             for action in actions {
                 let attributeSet = CSSearchableItemAttributeSet(contentType: .content)
@@ -37,6 +38,7 @@ class SpotlightManager {
             
             // 2. Les 13 Pages
             let pages = [
+                ("page_overview", "Overview"),
                 ("page_composition", "Composition"),
                 ("page_fundamentals", "Fundamentals"),
                 ("page_growth", "Growth"),
@@ -61,12 +63,20 @@ class SpotlightManager {
                 searchableItems.append(item)
             }
             
-            // 3. Les Positions (avec Logo)
+            // 3. Les Positions (avec Logo) : valeur, poids, plus-value ; mode privé = pas de chiffres
+            let privacy = UserDefaults.standard.bool(forKey: "privacyMode")
+            let totalValue = positions.reduce(0) { $0 + $1.currentValueEUR }
             for pos in positions {
                 let attributeSet = CSSearchableItemAttributeSet(contentType: .content)
                 let name = pos.companyName.isEmpty ? "Position" : pos.companyName
                 attributeSet.title = "\(pos.ticker) - \(name)"
-                attributeSet.contentDescription = "You own \(pos.quantity) shares at an average cost of \(pos.averageCost.formatted(.currency(code: pos.currency.isEmpty ? preferredCurrency : pos.currency)))."
+                if privacy {
+                    attributeSet.contentDescription = "Position in your BlueChip portfolio\(pos.sector.isEmpty ? "" : " • \(pos.sector)"). Open to see the stock details."
+                } else {
+                    let weight = totalValue > 0 ? pos.currentValueEUR / totalValue : 0
+                    attributeSet.contentDescription = "\(pos.quantity.formatted()) shares • value \(pos.currentValueEUR.formatted(.currency(code: preferredCurrency))) • \(weight.formatted(.percent.precision(.fractionLength(1)))) of stocks • P/L \(pos.roiPercent.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always())))"
+                }
+                attributeSet.keywords = [pos.ticker, name, pos.sector, pos.country, "BlueChip", "stock", "position"].filter { !$0.isEmpty }
                 attributeSet.thumbnailData = pos.logoData
                 
                 let item = CSSearchableItem(uniqueIdentifier: "position_\(pos.id.uuidString)", domainIdentifier: self.domainIdentifier, attributeSet: attributeSet)

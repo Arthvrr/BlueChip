@@ -460,7 +460,7 @@ struct MonthlyDividendsView: View {
                         .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(.green)
                         .lineLimit(1).minimumScaleFactor(0.5)
                     growthLine(growth, priv: priv)
-                    bars(current, previous: nil, monthIndex: monthIndex, priv: priv, labels: false)
+                    bars(current, previous: nil, monthIndex: monthIndex, priv: priv, labels: false, code: s.currency)
                 }
                 .privacySensitive()
             case .systemLarge:
@@ -473,7 +473,7 @@ struct MonthlyDividendsView: View {
                         Spacer()
                         growthLine(growth, priv: priv)
                     }
-                    bars(current, previous: previous, monthIndex: monthIndex, priv: priv, labels: true)
+                    bars(current, previous: previous, monthIndex: monthIndex, priv: priv, labels: true, code: s.currency)
                     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
                         ForEach(0..<6, id: \.self) { r in
                             GridRow {
@@ -482,31 +482,11 @@ struct MonthlyDividendsView: View {
                             }
                         }
                     }
-                    if previous != nil {
-                        HStack(spacing: 8) {
-                            Label(String(year), systemImage: "square.fill").foregroundStyle(.green)
-                            Label(String(year - 1), systemImage: "square.fill").foregroundStyle(Color.gray.opacity(0.5))
-                        }
-                        .font(.system(size: 9)).labelStyle(.titleAndIcon)
-                    }
                 }
                 .privacySensitive()
             default:
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        WidgetHeader(title: "Dividends \(String(year))", icon: "chart.bar.fill", color: .green)
-                        Spacer(minLength: 0)
-                        Text(WF.money(total, s.currency, privacy: priv))
-                            .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(.green)
-                            .lineLimit(1).minimumScaleFactor(0.5)
-                        Text("Total received • net").font(.caption2).foregroundStyle(.secondary)
-                        growthLine(growth, priv: priv)
-                        Spacer(minLength: 0)
-                        Text("\(Self.monthShort[monthIndex]): \(WF.money(current[monthIndex], s.currency, privacy: priv))")
-                            .font(.caption2.bold().monospacedDigit())
-                    }
-                    bars(current, previous: previous, monthIndex: monthIndex, priv: priv, labels: true)
-                }
+                // Taille moyenne : uniquement le graphique en barres, sur toute la largeur
+                bars(current, previous: previous, monthIndex: monthIndex, priv: priv, labels: true, code: s.currency)
                 .privacySensitive()
             }
         } else {
@@ -522,29 +502,34 @@ struct MonthlyDividendsView: View {
         }
     }
 
-    private func bars(_ months: [Double], previous: [Double]?, monthIndex: Int, priv: Bool, labels: Bool) -> some View {
+    /// Barres des dividendes nets de l'année en cours (une seule série : barres larges)
+    private func bars(_ months: [Double], previous: [Double]?, monthIndex: Int, priv: Bool, labels: Bool, code: String) -> some View {
         Chart {
-            if let previous {
-                ForEach(0..<12, id: \.self) { m in
-                    BarMark(x: .value("Month", Self.monthShort[m]), y: .value("Amount", previous[safe: m] ?? 0), width: .ratio(0.75))
-                        .foregroundStyle(Color.gray.opacity(0.28))
-                        .position(by: .value("Year", "Previous"))
-                }
-            }
             ForEach(0..<12, id: \.self) { m in
-                BarMark(x: .value("Month", Self.monthShort[m]), y: .value("Amount", months[safe: m] ?? 0), width: .ratio(0.75))
-                    .foregroundStyle(m == monthIndex ? Color.green : Color.green.opacity(m < monthIndex ? 0.75 : 0.3))
-                    .cornerRadius(2)
-                    .position(by: .value("Year", "Current"))
+                BarMark(x: .value("Month", Self.monthShort[m]), y: .value("Amount", months[safe: m] ?? 0), width: .ratio(0.72))
+                    .foregroundStyle(m == monthIndex ? Color.green : Color.green.opacity(m < monthIndex ? 0.7 : 0.25))
+                    .cornerRadius(3)
+                    .annotation(position: .top, spacing: 2) {
+                        // Montant du mois au-dessus de la barre (arrondi à l'euro pour tenir dans la largeur)
+                        if labels, let v = months[safe: m], v > 0 {
+                            Text(priv ? "•••" : v.formatted(.currency(code: code).precision(.fractionLength(0))))
+                                .font(.system(size: 8, weight: m == monthIndex ? .bold : .medium).monospacedDigit())
+                                .foregroundStyle(m == monthIndex ? Color.green : Color.secondary)
+                                .lineLimit(1).fixedSize()
+                        }
+                    }
             }
         }
+        .chartXScale(domain: Self.monthShort)
+        // Marge en haut pour que le montant de la plus haute barre ne soit pas coupé
+        .chartYScale(domain: 0...max(1, (months.max() ?? 0) * (labels ? 1.18 : 1.0)))
         .chartLegend(.hidden)
         .chartYAxis(.hidden)
         .chartXAxis {
             AxisMarks(values: Self.monthShort) { v in
                 AxisValueLabel {
                     if let name = v.as(String.self), let i = Self.monthShort.firstIndex(of: name) {
-                        Text(Self.monthLetters[i]).font(.system(size: 8))
+                        Text(Self.monthLetters[i]).font(.system(size: 9, weight: .medium))
                     }
                 }
             }

@@ -100,8 +100,11 @@ final class PortfolioHistoryStore: ObservableObject {
             fxFallback[code] = await YahooFinanceService().fetchExchangeRate(from: code, to: pref) ?? 1.0
         }
 
-        // 3. S&P 500 pour le bêta
-        let benchmark = await service.fetchChart(ticker: "^GSPC", params: params, interval: "1d")?.points ?? []
+        // 3. S&P 500 pour le bêta et la comparaison YTD, converti dans la devise du portefeuille
+        var benchmark: [StockPricePoint] = []
+        if let r = await service.fetchChart(ticker: "^GSPC", params: params, interval: "1d") {
+            benchmark = await service.convertSeries(r.points, from: r.info.currency.isEmpty ? "USD" : r.info.currency, to: pref, params: params, interval: "1d")
+        }
 
         // 4. Rejeu jour par jour
         var qty: [String: Double] = [:]
@@ -329,3 +332,28 @@ final class PortfolioHistoryStore: ObservableObject {
         intradaySignature[key] = sig
     }
 }
+
+// MARK: - Conversion d'un indice dans la devise du portefeuille
+// Un indice coté en USD (S&P 500…) doit être converti en € pour être comparé à un portefeuille en € :
+// sinon on compare une performance en € à une performance en $ (l'effet de change est ignoré).
+
+extension StockDetailService {
+    /// Convertit une série (cotée en `currency`) dans `target`, avec le taux de change du même jour (ou le dernier connu).
+    func convertSeries(_ points: [StockPricePoint], from currency: String, to target: String, params: String, interval: String) async -> [StockPricePoint] {
+        let (major, divisor) = CurrencyConverter.normalize(currency)
+        let targetMajor = CurrencyConverter.normalize(target).major
+        guard !points.isEmpty, !major.isEmpty else { return points }
+        if major == targetMajor {
+            return divisor == 1 ? points : points.map { StockPricePoint(date: $0.date, close: $0.close / divisor) }
+        }
+        guard let fx = await fetchChart(ticker: "\(major)\(targetMajor)=X", params: params, interval: interval)?.points
+                .sorted(by: { $0.date < $1.date }), let firstRate = fx.first?.close, firstRate > 0 else { return points }
+        var j = 0
+        var rate = firstRate
+        return points.sorted(by: { $0.date < $1.date }).map { p in
+            while j < fx.count, fx[j].date <= p.date { if fx[j].close > 0 { rate = fx[j].close }; j += 1 }
+            return StockPricePoint(date: p.date, close: p.close / divisor * rate)
+        }
+    }
+}
+

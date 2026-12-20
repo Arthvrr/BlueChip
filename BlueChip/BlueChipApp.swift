@@ -59,6 +59,8 @@ struct BlueChipApp: App {
                             NotificationCenter.default.post(name: NSNotification.Name("OpenAddPosition"), object: nil)
                         } else if uniqueIdentifier == "action_add_event" {
                             NotificationCenter.default.post(name: NSNotification.Name("OpenAddEvent"), object: nil)
+                        } else if uniqueIdentifier == "action_add_todo" {
+                            NotificationCenter.default.post(name: NSNotification.Name("OpenAddTodo"), object: nil)
                         }
                         else if uniqueIdentifier.starts(with: "page_") {
                             NotificationCenter.default.post(name: NSNotification.Name("NavigateToSpotlightPage"), object: uniqueIdentifier)
@@ -69,6 +71,8 @@ struct BlueChipApp: App {
                         }
                         else if uniqueIdentifier.starts(with: "watchlist_") {
                             NotificationCenter.default.post(name: NSNotification.Name("NavigateToSpotlightPage"), object: "page_watchlist")
+                            let idString = uniqueIdentifier.replacingOccurrences(of: "watchlist_", with: "")
+                            NotificationCenter.default.post(name: NSNotification.Name("OpenPositionFromSpotlight"), object: idString)
                         }
                         else if uniqueIdentifier.starts(with: "event_") {
                             NotificationCenter.default.post(name: NSNotification.Name("NavigateToSpotlightPage"), object: "page_calendar")
