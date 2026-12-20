@@ -14,10 +14,10 @@ extension InvestmentJournal {
             ("Conviction status", thesisStatus != .none),
             ("Value proposition", !valueProposition.isEmpty),
             ("Revenue segmentation", !revenueSegmentation.isEmpty),
-            ("Customers", !customers.isEmpty),
+            ("Customers", !customers.isEmpty || !customerConcentration.isEmpty),
             ("Market dynamics", !targetMarket.isEmpty),
-            ("Management & ownership", !leadership.isEmpty),
-            ("Competitors & positioning", !competitors.isEmpty),
+            ("Management & ownership", !leadership.isEmpty || !ownership.isEmpty),
+            ("Competitors & positioning", !competitors.isEmpty || !competitivePosition.isEmpty),
             ("Sector outlook", !sectorDynamics.isEmpty),
             ("Competitive advantage (moat)", hasNetworkEffect || hasSwitchingCosts || hasIntangibles || hasCostAdvantage || hasEfficientScale),
             ("Bear case threats", !bearCaseThreats.isEmpty),
@@ -26,6 +26,13 @@ extension InvestmentJournal {
     }
 
     var completedCount: Int { completenessItems.filter { $0.done }.count }
+
+    /// Au moins un des 10 champs de Business Anatomy est rempli.
+    var hasAnatomy: Bool {
+        [valueProposition, revenueSegmentation, customers, customerConcentration, targetMarket,
+         leadership, ownership, competitors, competitivePosition, sectorDynamics]
+            .contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
     var completeness: Double { Double(completedCount) / Double(max(1, completenessItems.count)) }
     var lastLogDate: Date? { logEntries.map { $0.date }.max() }
 }
@@ -41,6 +48,13 @@ extension EventSentiment {
         case .strongBear: return -2
         }
     }
+}
+
+/// Assemble les champs non vides (ex. Customers + Concentration), un par ligne.
+func thesisJoined(_ parts: String...) -> String {
+    parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }
+        .joined(separator: "\n")
 }
 
 func thesisCompletenessColor(_ ratio: Double) -> Color {

@@ -87,7 +87,7 @@ struct ThesisView: View {
             case "All Sections":
                 sectionMatches = true
             case "Business Anatomy":
-                sectionMatches = !thesis.valueProposition.isEmpty || !thesis.targetMarket.isEmpty || !thesis.leadership.isEmpty || !thesis.customers.isEmpty || !thesis.competitors.isEmpty || !thesis.revenueSegmentation.isEmpty || !thesis.sectorDynamics.isEmpty
+                sectionMatches = thesis.hasAnatomy
             case "Competitive Advantage":
                  sectionMatches = thesis.hasNetworkEffect || thesis.hasSwitchingCosts || thesis.hasIntangibles || thesis.hasCostAdvantage || thesis.hasEfficientScale
             case "Bear Case Threats":
@@ -111,7 +111,7 @@ struct ThesisView: View {
             // Scan approfondi dans la thèse
             let allThesisText = [
                 thesis.valueProposition, thesis.revenueSegmentation, thesis.customers,
-                thesis.targetMarket, thesis.leadership, thesis.ownership,
+                thesis.customerConcentration, thesis.targetMarket, thesis.leadership, thesis.ownership,
                 thesis.competitors, thesis.competitivePosition, thesis.sectorDynamics,
                 thesis.networkEffectNotes, thesis.switchingCostsNotes, thesis.intangiblesNotes,
                 thesis.costAdvantageNotes, thesis.efficientScaleNotes,
@@ -436,8 +436,7 @@ struct CompanyThesisCard: View {
     @State private var isHovering = false
     
     var showAnatomy: Bool {
-        (selectedSection == "All Sections" || selectedSection == "Business Anatomy") &&
-        (!thesis.valueProposition.isEmpty || !thesis.targetMarket.isEmpty || !thesis.leadership.isEmpty || !thesis.customers.isEmpty || !thesis.competitors.isEmpty || !thesis.revenueSegmentation.isEmpty || !thesis.sectorDynamics.isEmpty)
+        (selectedSection == "All Sections" || selectedSection == "Business Anatomy") && thesis.hasAnatomy
     }
 
     var showMoat: Bool {
@@ -473,10 +472,10 @@ struct CompanyThesisCard: View {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 20, alignment: .top), GridItem(.flexible(), spacing: 20, alignment: .top)], alignment: .leading, spacing: 4) {
                         ReadOnlyField(title: "Value Proposition", text: thesis.valueProposition)
                         ReadOnlyField(title: "Revenue Segmentation", text: thesis.revenueSegmentation)
-                        ReadOnlyField(title: "Customers & Concentration", text: thesis.customers.isEmpty ? "" : "\(thesis.customers) | \(thesis.customerConcentration)")
+                        ReadOnlyField(title: "Customers & Concentration", text: thesisJoined(thesis.customers, thesis.customerConcentration))
                         ReadOnlyField(title: "Market Dynamics", text: thesis.targetMarket)
-                        ReadOnlyField(title: "Management & Ownership", text: thesis.leadership.isEmpty ? "" : "\(thesis.leadership) | \(thesis.ownership)")
-                        ReadOnlyField(title: "Competitors & Positioning", text: thesis.competitors.isEmpty ? "" : "\(thesis.competitors) | \(thesis.competitivePosition)")
+                        ReadOnlyField(title: "Management & Ownership", text: thesisJoined(thesis.leadership, thesis.ownership))
+                        ReadOnlyField(title: "Competitors & Positioning", text: thesisJoined(thesis.competitors, thesis.competitivePosition))
                         ReadOnlyField(title: "Is the sector dynamic and future-oriented?", text: thesis.sectorDynamics)
                     }
                 }
@@ -755,43 +754,58 @@ struct EditThesisSheet: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query private var thesisList: [InvestmentJournal]
-    
+    // Brouillon gardé entre deux rendus. Avant, une thèse vide était recréée à chaque rendu
+    // et c'est cette copie vide qui était insérée au Save : la saisie était perdue.
+    @State private var draft: InvestmentJournal
+
     init(ticker: String) {
         self.ticker = ticker
         let predicate = #Predicate<InvestmentJournal> { $0.ticker == ticker }
         _thesisList = Query(filter: predicate)
+        _draft = State(initialValue: InvestmentJournal(ticker: ticker))
     }
-    
-    var thesis: InvestmentJournal { thesisList.first ?? InvestmentJournal(ticker: ticker) }
-    
+
+    var thesis: InvestmentJournal { thesisList.first ?? draft }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Edit \(ticker) Thesis").font(.largeTitle).fontWeight(.heavy)
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Edit \(ticker) Thesis").font(.title).fontWeight(.bold)
+                    Text("Business anatomy, moat, risks and exit rules in one place.")
+                        .font(.callout).foregroundColor(.secondary)
+                }
                 Spacer()
-                Button(action: { dismiss() }) { Image(systemName: "xmark.circle.fill").font(.title).foregroundColor(.secondary) }.buttonStyle(.plain)
+                ThesisCompletenessBadge(thesis: thesis)
+                Button(action: { dismiss() }) {
+                    Image(systemName: "xmark.circle.fill").font(.title2).foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
             }
-            .padding(24)
-            
+            .padding(.horizontal, 28).padding(.vertical, 20)
+
             Divider()
-            
-            ThesisEditorForm(thesis: thesis).padding(24)
-            
+
+            ThesisEditorForm(thesis: thesis)
+
             Divider()
-            
+
             HStack {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).controlSize(.large)
                 Spacer()
-                Button("Save Thesis") {
-                    if thesisList.isEmpty { modelContext.insert(thesis) }
-                    try? modelContext.save()
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+                Button("Save Thesis") { save() }
+                    .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
             }
-            .padding(24)
+            .padding(.horizontal, 28).padding(.vertical, 16)
         }
         .frame(width: 1000, height: 850)
+        .background(Color(NSColor.windowBackgroundColor))
+    }
+
+    private func save() {
+        if thesisList.isEmpty { modelContext.insert(draft) }
+        try? modelContext.save()
+        dismiss()
     }
 }
 
@@ -892,103 +906,188 @@ struct ReadOnlyMoat: View {
 // =========================================================================
 struct ThesisEditorForm: View {
     @Bindable var thesis: InvestmentJournal
-    
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
-                
-                // HEADER STATUS
-                HStack {
-                    Text("Conviction Status:").font(.headline)
-                    Picker("", selection: $thesis.thesisStatus) {
+            VStack(alignment: .leading, spacing: 22) {
+
+                ThesisFormSection(title: "Conviction Status", subtitle: "How confident are you in this investment today?",
+                                  icon: "gauge.with.needle.fill", color: .indigo) {
+                    Picker("Conviction Status", selection: $thesis.thesisStatus) {
                         ForEach(ThesisStatus.allCases, id: \.self) { status in
                             Text(status.rawValue).tag(status)
                         }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 400)
-                    Spacer()
+                    .labelsHidden()
                 }
-                
-                GroupBox(label: Label("1. Business Anatomy", systemImage: "building.2.fill").font(.title2)) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        anatomyField(title: "What does the company do?", text: $thesis.valueProposition)
-                        anatomyField(title: "What does it sell?", text: $thesis.revenueSegmentation)
-                        anatomyField(title: "Who are its customers?", text: $thesis.customers)
-                        anatomyField(title: "Customer Concentration (Diversified/Concentrated?)", text: $thesis.customerConcentration)
-                        anatomyField(title: "What is its market? Is it growing?", text: $thesis.targetMarket)
-                        anatomyField(title: "Who is the Management? Are they competent?", text: $thesis.leadership)
-                        anatomyField(title: "Who owns the capital?", text: $thesis.ownership)
-                        anatomyField(title: "Who are its competitors?", text: $thesis.competitors)
-                        anatomyField(title: "Positioning vs. Competitors", text: $thesis.competitivePosition)
-                        anatomyField(title: "Is the sector dynamic and future-oriented?", text: $thesis.sectorDynamics)
-                    }.padding(.vertical, 12)
+
+                ThesisFormSection(title: "1. Business Anatomy", subtitle: "What the company does, for whom, and against whom.",
+                                  icon: "building.2.fill", color: .blue) {
+                    Grid(alignment: .topLeading, horizontalSpacing: 18, verticalSpacing: 18) {
+                        GridRow {
+                            ThesisTextArea(title: "What does the company do?", text: $thesis.valueProposition)
+                            ThesisTextArea(title: "What does it sell?", text: $thesis.revenueSegmentation)
+                        }
+                        GridRow {
+                            ThesisTextArea(title: "Who are its customers?", text: $thesis.customers)
+                            ThesisTextArea(title: "Customer Concentration (Diversified/Concentrated?)", text: $thesis.customerConcentration)
+                        }
+                        GridRow {
+                            ThesisTextArea(title: "What is its market? Is it growing?", text: $thesis.targetMarket)
+                            ThesisTextArea(title: "Is the sector dynamic and future-oriented?", text: $thesis.sectorDynamics)
+                        }
+                        GridRow {
+                            ThesisTextArea(title: "Who is the Management? Are they competent?", text: $thesis.leadership)
+                            ThesisTextArea(title: "Who owns the capital?", text: $thesis.ownership)
+                        }
+                        GridRow {
+                            ThesisTextArea(title: "Who are its competitors?", text: $thesis.competitors)
+                            ThesisTextArea(title: "Positioning vs. Competitors", text: $thesis.competitivePosition)
+                        }
+                    }
                 }
-                
-                GroupBox(label: Label("2. Competitive Advantage (The Moat)", systemImage: "shield.fill").font(.title2)) {
-                    VStack(alignment: .leading, spacing: 16) {
+
+                ThesisFormSection(title: "2. Competitive Advantage (The Moat)", subtitle: "Turn on each advantage that applies and explain why.",
+                                  icon: "shield.lefthalf.filled", color: .teal) {
+                    VStack(spacing: 10) {
                         moatSection(title: "Network Effect", isToggled: $thesis.hasNetworkEffect, notes: $thesis.networkEffectNotes, description: "Increased value with more users (e.g., Meta, Visa).")
                         moatSection(title: "Switching Costs", isToggled: $thesis.hasSwitchingCosts, notes: $thesis.switchingCostsNotes, description: "High cost or effort to change providers (e.g., Apple, ASML).")
                         moatSection(title: "Intangibles", isToggled: $thesis.hasIntangibles, notes: $thesis.intangiblesNotes, description: "Brand, patents, licenses, proprietary data (e.g., LVMH, Disney).")
                         moatSection(title: "Cost Advantage", isToggled: $thesis.hasCostAdvantage, notes: $thesis.costAdvantageNotes, description: "Lower costs than competitors (e.g., Costco, Amazon).")
                         moatSection(title: "Efficient Scale", isToggled: $thesis.hasEfficientScale, notes: $thesis.efficientScaleNotes, description: "Market size limits viable competitors (e.g., Union Pacific).")
-                    }.padding(.vertical, 12)
-                }
-                
-                GroupBox(label: Label("3. Bear Case Threats", systemImage: "exclamationmark.triangle.fill").font(.title2).foregroundColor(.orange)) {
-                    DynamicListSection(items: $thesis.bearCaseThreats, notesDict: $thesis.bearCaseNotes, placeholder: "Add a threat...")
-                }
-                
-                GroupBox(label: Label("4. Exit Strategy", systemImage: "door.right.hand.open").font(.title2).foregroundColor(.red)) {
-                    DynamicListSection(items: $thesis.exitStrategyRules, notesDict: $thesis.exitStrategyNotes, placeholder: "I will sell if...")
-                }
-                
-                // POST-MORTEM
-                if thesis.logEntries.contains(where: { $0.tag == "Sell" }) {
-                    GroupBox(label: Label("Post-Mortem (Lessons Learned)", systemImage: "brain.head.profile").font(.title2).foregroundColor(.purple)) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("You logged a 'Sell' event. What did you learn from this investment?").font(.subheadline).foregroundColor(.secondary)
-                            TextEditor(text: $thesis.postMortem)
-                                .frame(height: 100)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.2)))
-                        }.padding(.vertical, 12)
                     }
                 }
-                
-                GroupBox(label: Label("Thesis History Logs", systemImage: "list.bullet.rectangle.portrait").font(.title2)) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        ForEach(thesis.logEntries.sorted(by: { $0.date > $1.date }), id: \.id) { entry in
-                            LogEntryRow(entry: entry, thesis: thesis)
+
+                ThesisFormSection(title: "3. Bear Case Threats", subtitle: "What could break the thesis?",
+                                  icon: "exclamationmark.triangle.fill", color: .orange) {
+                    DynamicListSection(items: $thesis.bearCaseThreats, notesDict: $thesis.bearCaseNotes, placeholder: "Add a threat...")
+                }
+
+                ThesisFormSection(title: "4. Exit Strategy", subtitle: "Rules you commit to before emotions kick in.",
+                                  icon: "door.right.hand.open", color: .red) {
+                    DynamicListSection(items: $thesis.exitStrategyRules, notesDict: $thesis.exitStrategyNotes, placeholder: "I will sell if...")
+                }
+
+                // POST-MORTEM
+                if thesis.logEntries.contains(where: { $0.tag == "Sell" }) {
+                    ThesisFormSection(title: "Post-Mortem (Lessons Learned)", subtitle: "You logged a 'Sell' event. What did you learn from this investment?",
+                                      icon: "brain.head.profile", color: .purple) {
+                        ThesisTextArea(placeholder: "Lessons learned...", text: $thesis.postMortem, height: 140)
+                    }
+                }
+
+                ThesisFormSection(title: "Thesis History Logs", subtitle: "Events you logged for this company.",
+                                  icon: "list.bullet.rectangle.portrait", color: .gray) {
+                    if thesis.logEntries.isEmpty {
+                        Text("No log entries yet. Use Add Thesis Log on the Thesis page.")
+                            .font(.callout).foregroundColor(.secondary)
+                    } else {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(thesis.logEntries.sorted(by: { $0.date > $1.date }), id: \.id) { entry in
+                                LogEntryRow(entry: entry, thesis: thesis)
+                            }
                         }
-                    }.padding(.vertical, 12)
+                    }
                 }
             }
+            .padding(28)
         }
     }
-    
-    @ViewBuilder
-    private func anatomyField(title: String, text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.headline).bold()
-            TextField("Enter details...", text: text, axis: .vertical)
-                .textFieldStyle(.roundedBorder).lineLimit(2...5).font(.body)
-        }
-    }
-    
+
     @ViewBuilder
     private func moatSection(title: String, isToggled: Binding<Bool>, notes: Binding<String>, description: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: isToggled.animation()) {
-                VStack(alignment: .leading) {
-                    Text(title).font(.headline).bold()
-                    Text(description).font(.subheadline).foregroundColor(.secondary)
+        let on = isToggled.wrappedValue
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline)
+                    Text(description).font(.callout).foregroundColor(.secondary)
                 }
+                Spacer()
+                Toggle(title, isOn: isToggled.animation(.easeInOut(duration: 0.2)))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
             }
-            if isToggled.wrappedValue {
-                TextField("Explain why \(title) applies...", text: notes, axis: .vertical)
-                    .textFieldStyle(.roundedBorder).lineLimit(2...4).font(.body).padding(.leading, 30)
+            if on {
+                ThesisTextArea(placeholder: "Explain why \(title) applies...", text: notes, height: 90)
             }
         }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 10).fill(on ? Color.teal.opacity(0.06) : Color.primary.opacity(0.025)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? Color.teal.opacity(0.35) : Color.primary.opacity(0.08), lineWidth: 1))
+    }
+}
+
+// Carte de section du formulaire (même langage visuel que les cartes de la page Thesis).
+struct ThesisFormSection<Content: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    let icon: String
+    let color: Color
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .semibold)).foregroundColor(color)
+                    .frame(width: 32, height: 32)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(color.opacity(0.12)))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.title3).fontWeight(.semibold)
+                    if let subtitle {
+                        Text(subtitle).font(.callout).foregroundColor(.secondary)
+                    }
+                }
+            }
+            content()
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color(NSColor.controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+    }
+}
+
+// Zone de texte multi-ligne, haute et lisible, avec placeholder et contour au focus.
+struct ThesisTextArea: View {
+    var title: String? = nil
+    var placeholder: String = "Enter details..."
+    @Binding var text: String
+    var height: CGFloat = 110
+
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let title {
+                Text(title)
+                    .font(.subheadline).fontWeight(.semibold)
+                    .foregroundColor(.primary.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            TextEditor(text: $text)
+                .font(.body)
+                .lineSpacing(3)
+                .scrollContentBackground(.hidden)
+                .focused($focused)
+                .padding(.horizontal, 6).padding(.vertical, 8)
+                .frame(height: height)
+                .background(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text(placeholder)
+                            .font(.body).foregroundColor(.secondary.opacity(0.7))
+                            .padding(.horizontal, 11).padding(.vertical, 8)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color(NSColor.textBackgroundColor)))
+                .overlay(RoundedRectangle(cornerRadius: 10)
+                    .stroke(focused ? Color.accentColor.opacity(0.8) : Color.primary.opacity(0.12), lineWidth: focused ? 2 : 1))
+                .animation(.easeOut(duration: 0.12), value: focused)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 
@@ -1007,7 +1106,7 @@ struct DynamicListSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(items, id: \.self) { item in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Button(action: {
                             if expandedItems.contains(item) { expandedItems.remove(item) } else { expandedItems.insert(item) }
@@ -1017,21 +1116,30 @@ struct DynamicListSection: View {
                                 .frame(width: 20)
                         }.buttonStyle(.plain)
                         
-                        Text("• " + item).font(.body)
+                        Text(item).font(.body).fontWeight(.medium)
                         Spacer()
                         Button(action: { remove(item: item) }) {
                             Image(systemName: "trash").foregroundColor(.red.opacity(0.7))
                         }.buttonStyle(.plain)
                     }
                     if expandedItems.contains(item) {
-                        TextField("Details...", text: Binding( get: { notesDict[item] ?? "" }, set: { notesDict[item] = $0 } ), axis: .vertical)
-                        .textFieldStyle(.roundedBorder).padding(.leading, 30)
+                        ThesisTextArea(placeholder: "Details...",
+                                       text: Binding(get: { notesDict[item] ?? "" }, set: { notesDict[item] = $0 }),
+                                       height: 80)
+                            .padding(.leading, 28)
                     }
-                }.padding(.vertical, 4)
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.025)))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08), lineWidth: 1))
             }
             
             HStack {
-                TextField(placeholder, text: $newItem).textFieldStyle(.roundedBorder)
+                TextField(placeholder, text: $newItem)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color(NSColor.textBackgroundColor)))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.12), lineWidth: 1))
                 Button("Add") { add() }
                 .disabled(newItem.trimmingCharacters(in: .whitespaces).isEmpty)
                 .buttonStyle(.bordered)
