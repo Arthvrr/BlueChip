@@ -6,6 +6,7 @@ import Combine
 
 enum ChartZoomType: String, Identifiable {
     case positions, countries, sectors, marketCaps, priceCompare, roiCombo, scatter, capitalStatus, heatmap, dailyRoi, currencies, correlation
+    case assetClasses, assetClassPerformance, concentration, weightDistribution
     var id: Int { self.hashValue }
 }
 
@@ -664,6 +665,10 @@ struct FullScreenChartView: View {
             case .dailyRoi: DailyROIChart(viewModel: viewModel, positions: viewModel.positions, isExpanded: true, expandedChart: .constant(nil), privacyMode: $privacyMode)
             case .currencies: ModernDonutChart(data: allocationByCurrency, title: "Currency Exposure", zoomType: zoomType, palette: [.blue, .green, .orange, .purple, .teal, .indigo, .pink], isExpanded: true, expandedChart: .constant(nil), privacyMode: $privacyMode, viewModel: viewModel)
             case .correlation: CorrelationMatrixChart(viewModel: viewModel, isExpanded: true, expandedChart: .constant(nil), privacyMode: $privacyMode)
+            case .assetClasses: ModernDonutChart(data: viewModel.allocationByAssetClass, title: "Asset Classes", zoomType: zoomType, palette: assetClassColors, isExpanded: true, expandedChart: .constant(nil), privacyMode: $privacyMode, viewModel: viewModel)
+            case .assetClassPerformance: AssetClassPerformanceChart(viewModel: viewModel, isExpanded: true, expandedChart: .constant(nil), privacyMode: $privacyMode)
+            case .concentration: ConcentrationCurveChart(viewModel: viewModel, isExpanded: true, expandedChart: .constant(nil), privacyMode: $privacyMode)
+            case .weightDistribution: WeightDistributionChart(viewModel: viewModel, isExpanded: true, expandedChart: .constant(nil), privacyMode: $privacyMode)
             }
         }.padding(30).frame(minWidth: 900, minHeight: 700)
     }
@@ -681,6 +686,10 @@ struct FullScreenChartView: View {
         case .dailyRoi: return "Daily P/L by Holding Period"
         case .currencies: return "Currency Exposure"
         case .correlation: return "Asset Correlation (1Y Daily Returns)"
+        case .assetClasses: return "Asset Classes"
+        case .assetClassPerformance: return "Performance by Asset Class"
+        case .concentration: return "Concentration"
+        case .weightDistribution: return "Position Size Distribution"
         }
     }
 }
@@ -827,6 +836,22 @@ struct CompositionTabView: View {
                 }
                 
                 VStack(alignment: .leading, spacing: 12) {
+                    Text("Asset Classes").font(.title2).fontWeight(.bold).foregroundColor(.secondary)
+                    HStack(spacing: 24) {
+                        ModernDonutChart(data: viewModel.allocationByAssetClass, title: "Asset Classes", zoomType: .assetClasses, palette: assetClassColors, expandedChart: $chartToZoom, privacyMode: $privacyMode, viewModel: viewModel)
+                        AssetClassPerformanceChart(viewModel: viewModel, expandedChart: $chartToZoom, privacyMode: $privacyMode)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Concentration").font(.title2).fontWeight(.bold).foregroundColor(.secondary)
+                    HStack(spacing: 24) {
+                        ConcentrationCurveChart(viewModel: viewModel, expandedChart: $chartToZoom, privacyMode: $privacyMode)
+                        WeightDistributionChart(viewModel: viewModel, expandedChart: $chartToZoom, privacyMode: $privacyMode)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
                     Text("Currency Exposure & Asset Correlation").font(.title2).fontWeight(.bold).foregroundColor(.secondary)
                     HStack(spacing: 24) {
                         ModernDonutChart(data: allocationByCurrency, title: "Currency Exposure", zoomType: .currencies, palette: [.blue, .green, .orange, .purple, .teal, .indigo, .pink], expandedChart: $chartToZoom, privacyMode: $privacyMode, viewModel: viewModel)
@@ -859,6 +884,7 @@ struct CompositionTabView: View {
                 }
             }.padding()
         }
+        .rememberScroll(tab: .composition)
         .sheet(isPresented: $showGoalSheet) { EditGoalView(viewModel: viewModel) }
         
         .sheet(isPresented: $showAddPositionSheet) { EditPositionView(viewModel: viewModel, position: nil) }
@@ -1041,6 +1067,8 @@ private struct YahooQuote: Codable, Hashable {
     let symbol: String
     let shortname: String?
     let exchDisp: String?
+    let quoteType: String?   // EQUITY, ETF, MUTUALFUND, CRYPTOCURRENCY...
+    let typeDisp: String?
 }
 
 struct EditPositionView: View {
@@ -1146,7 +1174,7 @@ struct EditPositionView: View {
                                     // Ticker avec Auto-complétion
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text("Ticker").font(.caption).foregroundColor(.secondary)
-                                        TextField("e.g., AAPL", text: $ticker)
+                                        TextField("e.g., AAPL, IWDA.AS, BTC-EUR", text: $ticker)
                                             .textFieldStyle(.roundedBorder)
                                             .onChange(of: ticker) { newValue in
                                                 let upper = newValue.uppercased()
@@ -1176,12 +1204,21 @@ struct EditPositionView: View {
                                                         if ticker != quote.symbol { ignoreNextTickerChange = true }
                                                         ticker = quote.symbol
                                                         companyName = quote.shortname ?? ""
+                                                        // ETF, fonds, crypto... : le type sert de secteur et de taille par défaut,
+                                                        // pour qu'ils apparaissent comme tels dans les graphiques de Composition
+                                                        if let kind = yahooAssetLabel(quoteType: quote.quoteType, typeDisp: quote.typeDisp), kind != "Stock" {
+                                                            if sector.isEmpty { sector = kind }
+                                                            if marketCap.isEmpty { marketCap = kind }
+                                                        }
                                                         suggestedTickers = []
                                                     }) {
                                                         HStack {
                                                             Text(quote.symbol).bold()
                                                             Text(quote.shortname ?? "").foregroundColor(.secondary).lineLimit(1)
                                                             Spacer()
+                                                            if let kind = yahooAssetLabel(quoteType: quote.quoteType, typeDisp: quote.typeDisp) {
+                                                                YahooAssetBadge(label: kind)
+                                                            }
                                                             Text(quote.exchDisp ?? "").font(.caption2).foregroundColor(.secondary)
                                                         }
                                                         .padding(6)
@@ -1199,8 +1236,8 @@ struct EditPositionView: View {
                                     }
                                     
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text("Company Name").font(.caption).foregroundColor(.secondary)
-                                        TextField("e.g., Apple Inc.", text: $companyName).textFieldStyle(.roundedBorder)
+                                        Text("Name").font(.caption).foregroundColor(.secondary)
+                                        TextField("e.g., Apple Inc., iShares MSCI World", text: $companyName).textFieldStyle(.roundedBorder)
                                     }
                                 }
                                 
@@ -1326,15 +1363,15 @@ struct EditPositionView: View {
     // NOUVEAU : Fonction de recherche asynchrone Yahoo Finance
     func searchYahooFinance(query: String) async {
         guard let encodedQuery = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "https://query2.finance.yahoo.com/v1/finance/search?q=\(encodedQuery)") else { return }
+              let url = URL(string: "https://query2.finance.yahoo.com/v1/finance/search?q=\(encodedQuery)&quotesCount=8&newsCount=0") else { return }
         
         do {
             let (data, _) = try await URLSession.shared.data(from: url)
             let decoded = try JSONDecoder().decode(YahooSearchResponse.self, from: data)
             
             await MainActor.run {
-                // On garde les 5 premiers résultats d'actions
-                self.suggestedTickers = Array(decoded.quotes.prefix(5))
+                // Tous les produits Yahoo : actions, ETF, fonds, crypto, indices, matières premières...
+                self.suggestedTickers = Array(decoded.quotes.prefix(8))
             }
         } catch {
             debugLog("Erreur recherche Yahoo: \(error)")

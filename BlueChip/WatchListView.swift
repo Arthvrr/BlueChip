@@ -169,6 +169,7 @@ struct WatchListView: View {
             }
             .padding()
         }
+        .rememberScroll(tab: .watchlist)
         .sheet(isPresented: $showAddSheet) {
             AddEditWatchListItemView(viewModel: viewModel, item: nil)
         }

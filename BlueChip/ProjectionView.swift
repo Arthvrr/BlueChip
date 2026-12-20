@@ -201,6 +201,7 @@ struct ProjectionView: View {
             }
             .padding()
         }
+        .rememberScroll(tab: .projection)
         .background(Color(NSColor.windowBackgroundColor))
         .chartZoomRoute(tab: .projection, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in

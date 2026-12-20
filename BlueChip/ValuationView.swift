@@ -112,6 +112,7 @@ struct ValuationView: View {
             }
             .padding()
         }
+        .rememberScroll(tab: .valuation)
         .background(Color(NSColor.windowBackgroundColor))
         // EDIT SHEET
         .sheet(item: $editingPosition) { pos in

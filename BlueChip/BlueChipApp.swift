@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import SwiftData
 import CoreSpotlight
 
@@ -10,30 +11,9 @@ struct BlueChipApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private var sharedViewModel: PortfolioViewModel { appDelegate.viewModel }
     
-    static let sharedModelContainer: ModelContainer = {
-        let schema = Schema([
-            AppSettings.self,
-            Position.self,
-            DividendYear.self,
-            CalendarEvent.self,
-            BenchmarkIndex.self,
-            Transaction.self,
-            GrowthYear.self,
-            FundamentalCriterion.self,
-            WealthAsset.self,
-            WealthLiability.self,
-            WatchlistItem.self,
-            InvestmentJournal.self,
-            JournalEntry.self
-        ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-
-        do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
-        } catch {
-            fatalError("Could not create ModelContainer: \(error)")
-        }
-    }()
+    // Base SwiftData du portefeuille actif (chaque portefeuille a la sienne, voir PortfolioStore)
+    @ObservedObject private var portfolioStore = PortfolioStore.shared
+    static var sharedModelContainer: ModelContainer { PortfolioStore.shared.container }
     
     // SUPPRIMÉ : Le menuViewModel séparé qui causait la désynchronisation
     
@@ -41,6 +21,9 @@ struct BlueChipApp: App {
         WindowGroup {
             // On passe notre unique cerveau à la vue principale
             ContentView(viewModel: sharedViewModel)
+                // Changement de portefeuille : toute l'interface est reconstruite sur la nouvelle base
+                .id(portfolioStore.activeID)
+                .modelContainer(portfolioStore.container)
                 .onAppear {
                     NotificationManager.shared.requestAuthorization()
                 }
@@ -81,7 +64,6 @@ struct BlueChipApp: App {
                 }
         }
         .windowStyle(.hiddenTitleBar)
-        .modelContainer(BlueChipApp.sharedModelContainer)
         
         .commands {
             CommandGroup(replacing: .appInfo) {
@@ -131,6 +113,23 @@ struct BlueChipApp: App {
                 .keyboardShortcut("d", modifiers: .command)
             }
             
+            CommandMenu("Portfolio") {
+                ForEach(portfolioStore.portfolios) { p in
+                    Button(p.id == portfolioStore.activeID ? "✓ \(p.name)" : p.name) {
+                        portfolioStore.switchTo(p.id)
+                    }
+                }
+                Divider()
+                Button("All Portfolios Overview") {
+                    NotificationCenter.default.post(name: PortfolioSwitcherButton.openAllNotification, object: nil)
+                }
+                .keyboardShortcut("p", modifiers: [.command, .option])
+                Button("New or Manage Portfolios...") {
+                    NotificationCenter.default.post(name: PortfolioSwitcherButton.openManagerNotification, object: nil)
+                }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+            }
+
             CommandMenu("Tools") {
                 Button("Global Search") {
                     NotificationCenter.default.post(name: NSNotification.Name("GlobalSearch"), object: nil)

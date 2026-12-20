@@ -98,6 +98,8 @@ struct ContentView: View {
                 Text("BlueChip - Stocks Portfolio Manager")
                     .font(.system(size: 24, weight: .black, design: .rounded))
                     .foregroundColor(.primary)
+                PortfolioSwitcherButton()
+                    .padding(.leading, 10)
                 Spacer()
                                 
                 Button(action: { NotificationCenter.default.post(name: NSNotification.Name("GlobalSearch"), object: nil) }) {

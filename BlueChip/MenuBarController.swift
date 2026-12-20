@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import SwiftData
 import AppKit
 
@@ -34,6 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WidgetControlsBridge.shared.start(viewModel: viewModel)
         // Outils d'Apple Intelligence (calendrier) : accès aux données de l'app
         AppleIntelligenceService.viewModel = viewModel
+        // Portefeuilles multiples : le ViewModel est rechargé à chaque changement de portefeuille
+        PortfolioStore.shared.viewModel = viewModel
     }
     
     // Retour dans l'app (Cmd+Tab...) : ré-affiche les fenêtres retirées pour le panneau
@@ -45,6 +48,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         menuBarController?.restoreMainWindows()
         return true
+    }
+}
+
+/// Contenu du panneau de la barre des menus, branché sur la base du portefeuille actif
+struct MenuBarRootView: View {
+    @ObservedObject var viewModel: PortfolioViewModel
+    @ObservedObject private var portfolioStore = PortfolioStore.shared
+
+    var body: some View {
+        MenuBarDashboardView(viewModel: viewModel)
+            .id(portfolioStore.activeID)
+            .modelContainer(portfolioStore.container)
     }
 }
 
@@ -155,8 +170,7 @@ final class MenuBarController: NSObject {
         visualEffect.layer?.masksToBounds = true
         
         let hosting = NSHostingView(rootView:
-            MenuBarDashboardView(viewModel: viewModel)
-                .modelContainer(BlueChipApp.sharedModelContainer)
+            MenuBarRootView(viewModel: viewModel)
         )
         hosting.translatesAutoresizingMaskIntoConstraints = false
         visualEffect.addSubview(hosting)

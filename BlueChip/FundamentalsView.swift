@@ -216,6 +216,7 @@ struct FundamentalsView: View {
             }
             .padding()
         }
+        .rememberScroll(tab: .fundamentals)
         .sheet(isPresented: $showAddCriterion) { CriterionFormSheet(viewModel: viewModel, criterionToEdit: nil) }
         .sheet(item: $editingCriterion) { crit in CriterionFormSheet(viewModel: viewModel, criterionToEdit: crit) }
         .sheet(isPresented: $showReorderSheet) { ReorderScreenerSheet(viewModel: viewModel) }

@@ -69,6 +69,7 @@ struct BenchmarkView: View {
             }
             .padding()
         }
+        .rememberScroll(tab: .benchmark)
         .sheet(isPresented: $showGoalSheet) { EditBenchmarkGoalView(viewModel: viewModel) }
         .sheet(isPresented: $showAddIndexSheet) { AddBenchmarkIndexView(viewModel: viewModel) }
         .chartZoomRoute(tab: .benchmark, zoom: $chartToZoom)

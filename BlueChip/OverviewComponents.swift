@@ -433,7 +433,7 @@ struct OverviewCopilotChat: View {
                             if messages.isEmpty {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text("Ask anything about your portfolio, for example:").font(.callout).foregroundColor(.secondary)
-                                    ForEach(["What drove my performance today?", "Which position should I reinforce with my cash?", "Am I too concentrated somewhere?"], id: \.self) { q in
+                                    ForEach([DailyRecap.prompt, "What drove my performance today?", "Which position should I reinforce with my cash?", "Am I too concentrated somewhere?"], id: \.self) { q in
                                         Button(q) { input = q; send() }.buttonStyle(.link).font(.callout)
                                     }
                                 }
@@ -480,9 +480,12 @@ struct OverviewCopilotChat: View {
         messages.append(ChatMessage(role: "user", text: text))
         isThinking = true
         let history = messages
-        let prompt = systemPrompt
+        var prompt = systemPrompt
         let key = geminiApiKey
+        let isRecap = DailyRecap.isRecapRequest(text)
         Task {
+            // Récap du jour : instructions dédiées, nourries de données de marché fraîches (Yahoo Finance)
+            if isRecap { prompt = await DailyRecap.systemPrompt(viewModel: viewModel) }
             let reply: String
             do { reply = try await GeminiService.shared.generateChatResponse(systemPrompt: prompt, messages: history, apiKey: key) }
             catch { reply = "⚠️ Error: \(error.localizedDescription)" }

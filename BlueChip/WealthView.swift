@@ -164,6 +164,7 @@ struct WealthView: View {
             }
             .padding()
         }
+        .rememberScroll(tab: .wealth)
         .background(Color(NSColor.windowBackgroundColor))
         .sheet(isPresented: $showGoalSheet) {
             EditWealthGoalView(viewModel: viewModel)

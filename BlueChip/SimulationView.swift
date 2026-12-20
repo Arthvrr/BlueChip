@@ -318,6 +318,7 @@ struct SimulationView: View {
             }
             .padding()
         }
+        .rememberScroll(tab: .simulation)
         .onAppear { resetSimulation() }
         .chartZoomRoute(tab: .simulation, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in

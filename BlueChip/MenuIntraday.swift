@@ -30,6 +30,12 @@ final class MenuIntradayStore: ObservableObject {
     private var lastFetch: Date? = nil
     private let service = StockDetailService()
 
+    /// Oublie la courbe du jour (changement de portefeuille) pour la recharger à la prochaine ouverture
+    func reset() {
+        points = []
+        lastFetch = nil
+    }
+
     static let indexList: [(symbol: String, name: String)] = [
         ("^GSPC", "S&P 500"), ("^IXIC", "Nasdaq"), ("URTH", "MSCI World"), ("^STOXX50E", "Euro Stoxx 50")
     ]

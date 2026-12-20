@@ -70,6 +70,7 @@ struct DividendsView: View {
             }
             .padding()
         }
+        .rememberScroll(tab: .dividends)
         .sheet(isPresented: $showGoalSheet) { EditDividendGoalView(viewModel: viewModel) }
         .chartZoomRoute(tab: .dividends, zoom: $chartToZoom)
         .sheet(item: $chartToZoom) { type in DividendFullScreenChartView(zoomType: type, viewModel: viewModel, privacyMode: $privacyMode) }

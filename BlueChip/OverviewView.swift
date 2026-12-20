@@ -83,6 +83,7 @@ struct OverviewView: View {
             }
             .padding()
         }
+        .rememberScroll(tab: .overview)
         .task(id: viewModel.preferredCurrency) {
             await historyStore.load(viewModel: viewModel)
             // S&P 500 depuis le 1er janvier, converti dans la devise du portefeuille (effet de change inclus)
@@ -129,9 +130,11 @@ struct OverviewView: View {
             DashboardCard(title: sinceStart.map { $0.years >= 1 ? "Annualized Return" : "Return Since Start" } ?? "Annualized Return",
                           value: sinceStart.map { hzPct($0.annualized, signed: true) } ?? "—", privacyMode: $privacyMode,
                           explanation: "Your average yearly time-weighted return since your first transaction. Deposits and withdrawals are neutralised. Shown as a total return while you have less than a year of history.",
-                          details: sinceStart.map { s in [HeaderCardDetail(label: "Since", value: s.start.formatted(date: .abbreviated, time: .omitted)),
+                          details: (sinceStart.map { s in [HeaderCardDetail(label: "Since", value: s.start.formatted(date: .abbreviated, time: .omitted)),
                                                            HeaderCardDetail(label: "Total return", value: hzPct(s.total, signed: true)),
                                                            HeaderCardDetail(label: "Per year", value: hzPct(s.annualized, signed: true), isTotal: true)] } ?? [])
+                                   + [HeaderCardDetail(label: "XIRR (money-weighted, per year)",
+                                                       value: viewModel.portfolioXIRR.map { hzPct($0, signed: true) } ?? "—")])
             DashboardCard(title: "From All-Time High", value: drawdown.map { hzPct($0.current, signed: true) } ?? "—", privacyMode: $privacyMode,
                           explanation: "How far your portfolio performance is below its best level ever. 0% means you are at an all-time high. Deposits don't count.",
                           details: drawdown.map { d in [HeaderCardDetail(label: "All-time high", value: d.peakDate.formatted(date: .abbreviated, time: .omitted)),

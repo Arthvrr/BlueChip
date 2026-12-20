@@ -70,6 +70,7 @@ struct GrowthView: View {
             }
             .padding()
         }
+        .rememberScroll(tab: .growth)
         .background(Color(NSColor.windowBackgroundColor))
         .sheet(isPresented: $showGoalSheet) { EditGrowthGoalView(viewModel: viewModel) }
         .chartZoomRoute(tab: .growth, zoom: $chartToZoom)

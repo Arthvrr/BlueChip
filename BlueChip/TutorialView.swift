@@ -91,7 +91,7 @@ struct TutorialView: View {
                 
                 **Adding & Managing Assets**
                 To register a new holding, click the **+ Add** button at the top right of the application (or use the shortcut **⌘ + N**). You will need to provide:
-                • **Asset Information:** Ticker (e.g., AAPL), Company Name, Country, Sector, and Market Cap.
+                • **Asset Information:** Ticker, Name, Country, Sector, and Market Cap. Any Yahoo Finance product works: stocks (AAPL), ETFs (IWDA.AS), funds, crypto (BTC-EUR) or commodities. The search shows the type of each result.
                 • **Investment Details:** Your exact Quantity, Average Cost (PRU), and Purchase Date.
                 • **Dividend Data (Optional):** Annual Dividend per share, 5Y Growth rate, and payout months.
                 
@@ -103,9 +103,13 @@ struct TutorialView: View {
                 Your holdings are displayed in a powerful data table. You can dynamically sort your portfolio by clicking on any column header (e.g., sort by P/L %, Total Value, or Ticker). Click the exact same column header again to reverse the sorting order (ascending/descending).
                 
                 **Visual Analytics & Charts**
-                Scroll down to explore 12 institutional-grade diagnostics:
+                Scroll down to explore 16 institutional-grade diagnostics:
                 • **Weight by Position:** A classic donut chart breaking down the exact percentage each individual stock represents in your overall portfolio.
                 • **Macro Allocation (Geography, Sector, Market Cap):** Three dedicated donut charts analyzing your structural diversification by country, industry sector, and company size.
+                • **Asset Classes:** A donut chart splitting your portfolio into Stocks, ETFs, Funds, Crypto, Commodities and Cash. The type of each line is detected automatically from Yahoo Finance.
+                • **Performance by Asset Class:** One bar per asset class showing its unrealized P/L. Hover a bar to see the P/L in % and currency, the value, the invested amount and the weight.
+                • **Concentration:** The cumulative weight of your positions, from the largest to the smallest, with a 50% marker. The tiles above show the weight of your Top 1, 3, 5 and 10 positions and your *effective* number of positions (how many equal-sized lines would give the same concentration). Hover the curve for each position's details.
+                • **Position Size Distribution:** How many positions fall into each weight range (< 2%, 2–5%, 5–10%, 10–20%, > 20%). Hover a bar to see the share of the portfolio they hold and which tickers they are.
                 • **Currency Exposure:** A donut chart revealing your underlying foreign exchange (FX) risk across different currencies, including your available cash.
                 • **Estimated Asset Correlation:** A heatmap matrix estimating how your assets move in relation to one another to ensure true structural diversification.
                 • **Avg Cost vs Current Price:** A comparative bar chart mapping your Average Cost (PRU) directly against the live Current Price for every holding.

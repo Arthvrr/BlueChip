@@ -50,6 +50,15 @@ final class PortfolioHistoryStore: ObservableObject {
         return "\(txs.count)|\(sum)|\(vm.preferredCurrency)|\(day)"
     }
 
+    /// Vide les courbes en mémoire (changement de portefeuille)
+    func reset() {
+        history = nil
+        missingTickers = []
+        intraday = [:]
+        signature = ""
+        intradaySignature = [:]
+    }
+
     func load(viewModel vm: PortfolioViewModel, force: Bool = false) async {
         let sig = makeSignature(vm)
         if !force, sig == signature, history != nil { return }

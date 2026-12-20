@@ -10,11 +10,14 @@ class GeminiService {
     static let shared = GeminiService()
     
     // La fonction mise à jour qui accepte 'systemPrompt'
-    func generateChatResponse(systemPrompt: String, messages: [ChatMessage], apiKey: String) async throws -> String {
+    func generateChatResponse(systemPrompt rawSystemPrompt: String, messages: [ChatMessage], apiKey: String) async throws -> String {
         // Moteur choisi dans Settings : Apple Intelligence (sur le Mac) ou Gemini (cloud)
         if AIProvider.current == .apple {
-            return try await AppleIntelligenceService.respond(systemPrompt: systemPrompt, messages: messages)
+            return try await AppleIntelligenceService.respond(systemPrompt: rawSystemPrompt, messages: messages)
         }
+        // Le marqueur du récap du jour ne doit jamais être envoyé au modèle (il le recopiait dans sa réponse)
+        let systemPrompt = rawSystemPrompt.hasPrefix(DailyRecap.marker)
+            ? String(rawSystemPrompt.dropFirst(DailyRecap.marker.count)) : rawSystemPrompt
         let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         
         guard !cleanKey.isEmpty else {

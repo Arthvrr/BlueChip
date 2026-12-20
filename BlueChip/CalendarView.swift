@@ -268,6 +268,7 @@ struct CalendarView: View {
             }
             .padding()
         }
+        .rememberScroll(tab: .calendar)
         .sheet(isPresented: $showAddEventSheet) {
             AddEditEventSheet(viewModel: viewModel, event: nil, initialDate: selectedDate)
         }

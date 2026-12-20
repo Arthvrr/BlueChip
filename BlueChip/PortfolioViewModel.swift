@@ -28,6 +28,7 @@ struct YahooQuoteData {
     let currency: String
     let previousClose: Double?
     let marketTime: Date?
+    var instrumentType: String? = nil   // EQUITY, ETF, MUTUALFUND, CRYPTOCURRENCY...
 }
 
 class YahooFinanceService {
@@ -76,7 +77,8 @@ class YahooFinanceService {
         return YahooQuoteData(price: price,
                               currency: meta["currency"] as? String ?? "EUR",
                               previousClose: previousClose,
-                              marketTime: marketTime)
+                              marketTime: marketTime,
+                              instrumentType: meta["instrumentType"] as? String)
     }
     
     /// Daily closes (adjusted when available), keyed by UTC day "yyyy-MM-dd".
@@ -528,9 +530,12 @@ class PortfolioViewModel: ObservableObject {
         
         // Petit cache pour ne pas faire d'appels Yahoo répétés pour la même paire de devises
         var exchangeRatesCache: [String: Double] = [:]
+        // Classe d'actif de chaque ticker (Stocks, ETFs, Crypto...) pour la page Composition
+        var assetTypes: [String: String] = [:]
         
         for ticker in allTickers {
             guard let data = await yahooService.fetchStockData(for: ticker) else { continue }
+            if let type = data.instrumentType { assetTypes[ticker] = type }
             
             // Taux devise de cotation -> devise préférée (gère GBp/GBX en pence). nil = taux indisponible.
             let cacheKey = "\(data.currency)-\(targetCurrency)"
@@ -566,6 +571,7 @@ class PortfolioViewModel: ObservableObject {
             }
         }
         
+        rememberAssetTypes(assetTypes)
         positions.sort(using: sortOrder)
         updateDividendsViewData()
         isLoading = false
@@ -865,7 +871,8 @@ class PortfolioViewModel: ObservableObject {
     // ==========================================
 
     // Persisté dans UserDefaults pour ne pas renvoyer les mêmes alertes à chaque lancement
-    private static let notifiedAlertsKey = "notifiedAlerts"
+    // Clés propres au portefeuille actif (suffixe vide pour le portefeuille d'origine)
+    private static var notifiedAlertsKey: String { "notifiedAlerts" + PortfolioStore.keySuffix }
     private var notifiedAlerts: Set<String> = Set(UserDefaults.standard.stringArray(forKey: PortfolioViewModel.notifiedAlertsKey) ?? []) {
         didSet { UserDefaults.standard.set(Array(notifiedAlerts), forKey: PortfolioViewModel.notifiedAlertsKey) }
     }
@@ -883,8 +890,8 @@ class PortfolioViewModel: ObservableObject {
         var date: Date
     }
 
-    private static let dailyBaselineKey = "daily_baseline_snapshot"
-    private static let dailyLatestKey = "daily_latest_snapshot"
+    private static var dailyBaselineKey: String { "daily_baseline_snapshot" + PortfolioStore.keySuffix }
+    private static var dailyLatestKey: String { "daily_latest_snapshot" + PortfolioStore.keySuffix }
 
     static func loadSnapshotForInit() -> DailySnapshot? { loadSnapshot(dailyBaselineKey) }
 
@@ -1276,6 +1283,43 @@ class PortfolioViewModel: ObservableObject {
             }
             markSent("thesisReviewCheck")
         }
+    }
+
+    /// Changement de portefeuille : remet tout l'état à zéro puis recharge depuis la base du nouveau portefeuille.
+    /// `settings` est mis à nil d'abord pour que les didSet n'écrivent rien dans l'ancien portefeuille.
+    func reloadForPortfolioSwitch(context: ModelContext) {
+        try? modelContext?.save()
+        settings = nil
+        modelContext = nil
+
+        positions = []; dividendYears = []; growthYears = []; benchmarkIndices = []; transactions = []
+        watchlistItems = []; calendarEvents = []; fundamentalCriteria = []
+        manualWealthAssets = []; manualWealthLiabilities = []
+
+        availableCash = 0; manuallyInvested = 0
+        currentGoalType = .totalValue; currentGoalTarget = 10000
+        dividendGoalType = .dividendsAnnual; dividendGoalTarget = 1000
+        dividendStartYear = Calendar.current.component(.year, from: Date())
+        growthGoalType = .targetReturnPercent; growthGoalTarget = 10
+        benchmarkGoalType = .averageAlpha; benchmarkGoalTarget = 2.5
+        transactionCustomColumns = ["State Tax", "Broker Tax", "Other Taxes"]
+        transactionGoalType = .count; transactionGoalTarget = 50
+        wealthGoalType = .netWorth; wealthGoalTarget = 100000; safeWithdrawalRate = 4.0
+        dividendTaxRate = 15.0
+        userTimeZoneIdentifier = TimeZone.current.identifier
+
+        previousCloseByTicker = [:]
+        latestMarketTime = nil
+        lastPriceRefresh = nil
+        dailyBaseline = PortfolioViewModel.loadSnapshotForInit()
+        notifiedAlerts = Set(UserDefaults.standard.stringArray(forKey: PortfolioViewModel.notifiedAlertsKey) ?? [])
+        correlationMatrix = []
+        correlationTickersKey = ""
+        correlationLoadedAt = nil
+        PortfolioHistoryStore.shared.reset()
+        MenuIntradayStore.shared.reset()
+
+        initializeData(context: context)
     }
 
     func refreshSpotlightIndex() {

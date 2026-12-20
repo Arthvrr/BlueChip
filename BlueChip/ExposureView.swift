@@ -401,6 +401,7 @@ struct ExposureView: View {
             }
             .padding()
         }
+        .rememberScroll(tab: .exposure)
         .sheet(item: $editingPosition) { pos in
             ExposureEditorSheet(viewModel: viewModel, position: pos)
         }

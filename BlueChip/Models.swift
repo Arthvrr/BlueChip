@@ -7,6 +7,7 @@ let positionColors: [Color] = [.blue, .green, .orange, .purple, .red, .teal, .ye
 let geographicColors: [Color] = [.indigo, .cyan, .blue, .mint, .teal, .purple, .gray, .black]
 let sectorColors: [Color] = [.orange, .red, .brown, .yellow, .pink, .purple, .green, .mint]
 let marketCapColors: [Color] = [.purple, .indigo, .blue, .cyan, .teal, .gray, .black, .brown]
+let assetClassColors: [Color] = [.blue, .green, .orange, .teal, .purple, .brown, .indigo, .mint, .pink]
 
 // =========================================================================
 // MARK: - ENUMS (Supportés nativement par SwiftData car ils sont Codable)

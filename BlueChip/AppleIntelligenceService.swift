@@ -73,19 +73,34 @@ enum AppleIntelligenceService {
         This is not financial advice: give balanced, practical observations.
         """
 
+    /// Consignes du récap du jour : texte en paragraphes, uniquement à partir des données fournies
+    private static let recapGuidance = """
+        Answer in the language of the user's last message. Write 3 to 4 paragraphs of flowing prose, \
+        with no headings, no bullet points and no lists. Never output internal labels or markers. \
+        Use only the facts given above; never invent numbers, \
+        dates, earnings releases, narratives or sector trends. If there are no market headlines, skip that paragraph. \
+        Do not add any disclaimer.
+        """
+
     /// Le modèle sur l'appareil a une fenêtre de contexte limitée : on essaie avec tout le contexte,
     /// puis avec des versions de plus en plus courtes si elle est dépassée.
     static func respond(systemPrompt: String, messages: [ChatMessage]) async throws -> String {
         if let reason = unavailableReason {
             throw NSError(domain: "AppleIntelligence", code: 1, userInfo: [NSLocalizedDescriptionKey: reason])
         }
-        let budgets: [(instructions: Int, history: Int, perMessage: Int)] = [(9_000, 6, 1_200), (5_000, 2, 800), (2_500, 1, 500)]
+        // Récap du jour : les données sont déjà dans les instructions, on écrit un texte suivi sans outils
+        let isRecap = systemPrompt.hasPrefix(DailyRecap.marker)
+        // Le marqueur sert seulement à choisir les consignes : on le retire avant d'appeler le modèle
+        let systemPrompt = isRecap ? String(systemPrompt.dropFirst(DailyRecap.marker.count)) : systemPrompt
+        let budgets: [(instructions: Int, history: Int, perMessage: Int)] = isRecap
+            ? [(9_000, 1, 600), (6_000, 1, 400), (3_500, 1, 300)]
+            : [(9_000, 6, 1_200), (5_000, 2, 800), (2_500, 1, 500)]
         var lastError: Error? = nil
         for budget in budgets {
-            let instructions = String(systemPrompt.prefix(budget.instructions)) + "\n\n" + guidance
+            let instructions = String(systemPrompt.prefix(budget.instructions)) + "\n\n" + (isRecap ? recapGuidance : guidance)
             let prompt = conversationPrompt(messages, keep: budget.history, perMessage: budget.perMessage)
             do {
-                let session = LanguageModelSession(tools: makeTools(), instructions: instructions)
+                let session = LanguageModelSession(tools: isRecap ? [] : makeTools(), instructions: instructions)
                 let response = try await session.respond(to: prompt, options: GenerationOptions(temperature: 0.3))
                 return response.content
             } catch let error as LanguageModelSession.GenerationError {
@@ -214,16 +229,12 @@ nonisolated struct StockNewsTool: Tool {
     }
 
     func call(arguments: Arguments) async throws -> String {
-        let t = YahooAI.clean(arguments.ticker)
-        guard !t.isEmpty, let url = URL(string: "https://query1.finance.yahoo.com/v1/finance/search?q=\(t)&quotesCount=0&newsCount=6"),
-              let json = await YahooAI.get(url), let news = json["news"] as? [[String: Any]], !news.isEmpty else {
-            return "No recent news found for \(arguments.ticker)."
-        }
-        return news.prefix(6).compactMap { n -> String? in
-            guard let title = n["title"] as? String else { return nil }
-            let publisher = n["publisher"] as? String ?? ""
-            let date = (n["providerPublishTime"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue).formatted(date: .abbreviated, time: .omitted) } ?? ""
-            return "- \(date) \(publisher): \(title)"
+        let t = arguments.ticker.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        // Flux RSS Yahoo Finance d'abord (la recherche renvoie parfois une liste vide)
+        let news = t.isEmpty ? [] : await YahooNews.company(t)
+        guard !news.isEmpty else { return "No recent news found for \(arguments.ticker)." }
+        return news.prefix(6).map { n in
+            "- \(n.date.formatted(date: .abbreviated, time: .omitted)) \(n.publisher): \(n.title)"
         }.joined(separator: "\n")
     }
 }

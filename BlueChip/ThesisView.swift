@@ -281,6 +281,7 @@ struct ThesisView: View {
             }
             .padding(.vertical, 20)
         }
+        .rememberScroll(tab: .thesis)
         .background(Color(NSColor.windowBackgroundColor))
         
         .sheet(item: $readingLogEntry) { entry in

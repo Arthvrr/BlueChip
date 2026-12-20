@@ -16,6 +16,8 @@ private struct YahooQuote: Codable, Hashable {
     let symbol: String
     let shortname: String?
     let exchDisp: String?
+    let quoteType: String?   // EQUITY, ETF, MUTUALFUND, CRYPTOCURRENCY...
+    let typeDisp: String?
 }
 
 enum TxChartZoomType: String, Identifiable {
@@ -152,6 +154,7 @@ struct TransactionsView: View {
             }
             .padding()
         }
+        .rememberScroll(tab: .transactions)
         .sheet(isPresented: $showAddSheet) {
             AddEditTransactionView(viewModel: viewModel, transaction: nil)
         }
@@ -2095,6 +2098,9 @@ struct AddEditTransactionView: View {
                                                         Text(quote.symbol).bold()
                                                         Text(quote.shortname ?? "").foregroundColor(.secondary).lineLimit(1)
                                                         Spacer()
+                                                        if let kind = yahooAssetLabel(quoteType: quote.quoteType, typeDisp: quote.typeDisp) {
+                                                            YahooAssetBadge(label: kind)
+                                                        }
                                                         Text(quote.exchDisp ?? "").font(.caption2).foregroundColor(.secondary)
                                                     }
                                                     .padding(6)
@@ -2163,14 +2169,14 @@ struct AddEditTransactionView: View {
     // NOUVEAU : Fonction de recherche asynchrone Yahoo Finance
     func searchYahooFinance(query: String) async {
         guard let encodedQuery = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "https://query2.finance.yahoo.com/v1/finance/search?q=\(encodedQuery)") else { return }
+              let url = URL(string: "https://query2.finance.yahoo.com/v1/finance/search?q=\(encodedQuery)&quotesCount=8&newsCount=0") else { return }
         
         do {
             let (data, _) = try await URLSession.shared.data(from: url)
             let decoded = try JSONDecoder().decode(YahooSearchResponse.self, from: data)
             
             await MainActor.run {
-                self.suggestedTickers = Array(decoded.quotes.prefix(5))
+                self.suggestedTickers = Array(decoded.quotes.prefix(8))
             }
         } catch {
             debugLog("Erreur recherche Yahoo: \(error)")
